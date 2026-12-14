@@ -51,7 +51,32 @@ export function Stat({ props }) {
 /** Rows of `items` (a path into the output) as a table; `row_actions` run operations on a row. */
 export function OperationTable({ props }) {
     const ops = usePageOperations();
-    const state = useOperationOutput(props.operation, props.input);
+    return <TableView key={JSON.stringify([props.operation, ops.projectId])} props={props} />;
+}
+
+function TableView({ props }) {
+    const ops = usePageOperations();
+    const operation = ops.operation(props.operation);
+    const [filters, setFilters] = useState({});
+    const [history, setHistory] = useState([]);
+    const [reset, setReset] = useState(0);
+    const offset = history[history.length - 1] || 0;
+    const enabled = props.filters === true && operation && !operation.mutating;
+    const schema = operation?.input_schema || {};
+    const fields = Object.fromEntries(Object.entries(schema.properties || {}).filter(
+        ([name]) => name !== 'offset' && name !== 'project_id' && !Object.hasOwn(props.input || {}, name),
+    ));
+    const state = useOperationOutput(props.operation, enabled ? { ...filters, offset, ...props.input } : props.input);
+    const refresh = state.reload;
+    React.useEffect(() => {
+        if (!enabled || !Number.isInteger(props.refresh_seconds)) return undefined;
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') refresh();
+        }, Math.max(60, props.refresh_seconds) * 1000);
+        return () => clearInterval(timer);
+    }, [enabled, refresh, props.refresh_seconds]);
+    const next = state.data?.next_offset;
+    const count = getPath(state.data, props.items)?.length || 0;
     const actions = useOperationActions();
     const rowActions = props.row_actions || [];
     const toolbarActions = props.actions || [];
@@ -76,8 +101,26 @@ export function OperationTable({ props }) {
                 </>
             }
         >
+            {enabled && !state.needsProject && (
+                <div style={{ padding: '0.8rem 1rem' }}>
+                    <SchemaOperationForm key={reset} compact title={null} submitLabel="Apply filters"
+                        operation={{ ...operation, input_schema: { ...schema, properties: fields } }}
+                        onSubmit={({ input }) => { setFilters(input); setHistory([]); }}
+                        onCancel={() => { setReset(reset + 1); setFilters({}); setHistory([]); }}
+                        cancelLabel="Reset" grid />
+                    <div className="xg-btn-row" aria-live="polite">
+                        <button className="xg-btn xg-btn--secondary xg-btn--sm" type="button" disabled={!offset || state.loading}
+                            onClick={() => setHistory(history.slice(0, -1))}>Previous</button>
+                        <span className="xg-help">{state.loading ? 'Loading…' :
+                            count ? `${offset + 1}–${offset + count} of ${state.data.total}` : 'No results'}</span>
+                        <button className="xg-btn xg-btn--secondary xg-btn--sm" type="button"
+                            disabled={state.loading || !Number.isInteger(next) || next <= offset}
+                            onClick={() => setHistory([...history, next])}>Next</button>
+                    </div>
+                </div>
+            )}
             {actions.element}
-            <OutputState state={state} lines={4}>
+            <OutputState state={enabled && state.loading ? { ...state, data: null } : state} lines={4}>
                 {(output) => {
                     const rows = getPath(output, props.items);
                     const list = Array.isArray(rows) ? rows : [];

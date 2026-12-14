@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Message, Skeleton } from '../../../ui';
+import { plugins } from '../../../../services';
+import { acceptsInput, sameGrant, writable } from './framePolicy';
+import { Message, Modal, Skeleton } from '../../../ui';
 import { usePageOperations } from '../PageOperations';
 
 // Only this constant bootstrap runs before the frame receives its private MessagePort.
@@ -18,14 +20,16 @@ addEventListener('message', function init(event) {
         if (data.ok) waiter.resolve(data.output);
         else waiter.reject(new Error('Operation unavailable'));
     };
+    function request(kind, name, input) {
+        return new Promise((resolve, reject) => {
+            const id = ++sequence;
+            pending.set(id, { resolve, reject });
+            port.postMessage({ id, kind, name, input });
+        });
+    }
     window.xgpu = Object.freeze({
-        read(name, input = {}) {
-            return new Promise((resolve, reject) => {
-                const id = ++sequence;
-                pending.set(id, { resolve, reject });
-                port.postMessage({ id, name, input });
-            });
-        }
+        read: (name, input = {}) => request('read', name, input),
+        requestWrite: (name, input = {}) => request('write', name, input)
     });
     const script = document.createElement('script');
     script.textContent = event.data.source;
@@ -54,20 +58,36 @@ export default function PluginFrame({ props, children }) {
     const ops = usePageOperations();
     const [failed, setFailed] = useState(false);
     const [doc, setDoc] = useState(null);
+    const [review, setReview] = useState(null);
     const [ready, setReady] = useState(false);
     const link = useRef(null);
     const host = useRef(ops);
     host.current = ops;
     const { operation, frame } = props;
+    const needsProject = frame.version === 2 && !ops.projectId;
+    const grants = JSON.stringify(props.actions || []);
     const permissions = JSON.stringify(props.operations || []);
 
     useEffect(() => {
-        if (failed) return undefined;
+        if (failed || needsProject) return undefined;
         let active = true;
+        let cancel;
+        const confirm = (proposal) => new Promise(resolve => {
+            const timeout = setTimeout(() => finish(false), 60000);
+            function finish(accepted) {
+                clearTimeout(timeout);
+                cancel = null;
+                if (active) setReview(null);
+                resolve(accepted);
+            }
+            cancel = () => finish(false);
+            setReview({ ...proposal, finish });
+        });
         const timer = setTimeout(() => active && setFailed(true), 20000);
         const load = async () => {
             const operations = JSON.parse(permissions);
-            if (frame.version !== 1 || !/^[a-zA-Z0-9+/]{43}=$/.test(frame.sha256) ||
+            const writes = frame.version === 2 ? JSON.parse(grants).map(a => a.operation) : [];
+            if (![1, 2].includes(frame.version) || writes.some(name => !writable(host.current.operation(name))) || !/^[a-zA-Z0-9+/]{43}=$/.test(frame.sha256) ||
                 !canRead(host.current, operation) || !Array.isArray(operations) ||
                 !operations.every((name) => typeof name === 'string' && canRead(host.current, name))) {
                 throw new Error('Unsupported plugin frame');
@@ -88,21 +108,39 @@ export default function PluginFrame({ props, children }) {
                     setReady(true);
                     return;
                 }
-                const { id, name, input } = data;
+                const { id, name, input, kind } = data;
+                const write = kind === 'write';
+                const snapshot = host.current;
+                const op = snapshot.operation(name);
                 const deny = () => channel.port1.postMessage({ id, ok: false });
-                if (!Number.isSafeInteger(id) || busy || !allowed.has(name) || !canRead(host.current, name)) return deny();
+                if (!Number.isSafeInteger(id) || busy || !acceptsInput(op, input)) return deny();
+                if (write) {
+                    if (!writes.includes(name) || !writable(op) || !snapshot.projectId) return deny();
+                } else if (kind !== 'read' || !allowed.has(name) || !canRead(snapshot, name)) return deny();
                 const now = Date.now();
                 calls = calls.filter((t) => t > now - 60000);
                 if (calls.length >= 30) return deny();
                 busy = true;
                 try {
-                    const schema = host.current.operation(name).input_schema?.properties || {};
-                    if (!input || typeof input !== 'object' || Array.isArray(input) ||
-                        Object.keys(input).some((k) => k === 'project_id' || !Object.hasOwn(schema, k)) ||
-                        JSON.stringify(input).length > 16384) return deny();
                     calls.push(now);
-                    const result = await host.current.submit(name, input);
-                    if (active) channel.port1.postMessage({ id, ok: true, output: result.output_payload ?? {} });
+                    if (write) {
+                        const accepted = await confirm({ name, input, op, plugin: snapshot.plugin, project: snapshot.projectId });
+                        if (!active) return;
+                        if (!accepted) return deny();
+                        const installed = await plugins.list();
+                        if (!active) return;
+                        if (host.current.projectId !== snapshot.projectId || !sameGrant(snapshot, installed, name)) return deny();
+                        const key = Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
+                            b => b.toString(16).padStart(2, '0')).join('');
+                        const result = await snapshot.submit(name, input, key);
+                        if (!active) return;
+                        if (result.status !== 'SUCCEEDED') return deny();
+                        snapshot.refresh();
+                        channel.port1.postMessage({ id, ok: true, output: { status: result.status } });
+                    } else {
+                        const result = await snapshot.submit(name, input);
+                        if (active) channel.port1.postMessage({ id, ok: true, output: result.output_payload ?? {} });
+                    }
                 } catch {
                     if (active) deny();
                 } finally {
@@ -114,14 +152,29 @@ export default function PluginFrame({ props, children }) {
         load().catch(() => active && setFailed(true));
         return () => {
             active = false;
+            cancel?.();
             clearTimeout(timer);
             link.current?.channel.port1.close();
             link.current = null;
         };
-    }, [failed, frame.sha256, frame.version, operation, permissions]);
+    }, [failed, frame.sha256, frame.version, operation, permissions, grants, needsProject]);
 
+    if (needsProject) return <Message>Choose a project to use these controls.</Message>;
     if (failed) return <><Message type="warning">Custom view unavailable. Showing standard controls.</Message>{children}</>;
     return <>
+        {review && <Modal label="Review plugin request" onClose={() => review.finish(false)}>
+            <h2>Review plugin request</h2>
+            <p><strong>{review.plugin.plugin_id}</strong> · {review.plugin.version} · Project #{review.project}</p>
+            <code>{review.name}</code>
+            <p>{review.op.summary}</p>
+            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '35vh', overflow: 'auto' }}>
+                {JSON.stringify(review.input, null, 2)}
+            </pre>
+            <div className="xg-btn-row">
+                <button className="xg-btn xg-btn--secondary" type="button" onClick={() => review.finish(false)}>Cancel</button>
+                <button className="xg-btn" type="button" onClick={() => review.finish(true)}>Approve once</button>
+            </div>
+        </Modal>}
         {!ready && <Skeleton lines={4} />}
         {doc && <iframe title={frame.title || 'Plugin view'} sandbox="allow-scripts" referrerPolicy="no-referrer"
             allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"

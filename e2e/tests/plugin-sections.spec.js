@@ -164,3 +164,49 @@ test('installed frame gets only the declared read API and disappears on disable'
     await expect(menu).toHaveCount(0);
     await expect(page.locator('iframe[title="Machines"]')).toHaveCount(0);
 });
+
+test('a project frame requires one user confirmation and a fresh registry grant', async ({ page, backend, signIn }) => {
+    const user = await backend.user('frame-writer');
+    const script = `
+        document.body.innerHTML='<button>Request change</button>';
+        document.querySelector('button').onclick=async () => {
+            try { await xgpu.requestWrite('demo.refresh', { profile: 'lab' }); }
+            catch { document.body.dataset.cancelled = 'yes'; }
+        };
+    `;
+    const plugin = JSON.parse(JSON.stringify(PLUGIN));
+    plugin.operations.push(
+        { name: 'demo.ui', mode: 'sync', mutating: false, input_schema: { type: 'object', properties: {} } },
+        { name: 'demo.refresh', summary: 'Refresh account', mode: 'sync', mutating: true, idempotent: true,
+            approval_required: false, admission_required: false,
+            input_schema: { type: 'object', properties: { profile: { type: 'string' } }, required: ['profile'] } },
+    );
+    plugin.ui.sections[0].pages[0].layout = [{
+        type: 'stack', props: { operation: 'demo.ui', input: { project_id: '{{project_id}}' },
+            operations: [], actions: [{ operation: 'demo.refresh' }],
+            frame: { title: 'Control', version: 2, sha256: require('node:crypto').createHash('sha256').update(script).digest('base64') } },
+    }];
+    const changes = [];
+    await page.route(/\/api\/plugins(\?.*)?$/, route => route.fulfill({ json: { items: [plugin] } }));
+    await page.route(/\/api\/projects(\?.*)?$/, route =>
+        route.fulfill({ json: { items: [{ id: 7, name: 'Research', slug: 'research' }] } }));
+    await page.route(/\/api\/plugins\/operations(\?.*)?$/, route => {
+        if (route.request().method() !== 'POST') return route.fulfill({ json: { items: [] } });
+        const body = route.request().postDataJSON();
+        if (body.operation_name === 'demo.refresh') changes.push(body);
+        return route.fulfill({ json: { status: 'SUCCEEDED', output_payload: { script } } });
+    });
+    await signIn(user, 'view=plugin:xgpu-demo:machines');
+    await page.locator('#plugin-project').selectOption('7');
+    const frame = page.frameLocator('iframe[title="Control"]');
+    const request = frame.getByRole('button', { name: 'Request change' });
+    await request.click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(frame.locator('body')).toHaveAttribute('data-cancelled', 'yes');
+    expect(changes).toHaveLength(0);
+    await request.click();
+    await expect(page.getByRole('dialog')).toContainText('Project #7');
+    await page.getByRole('button', { name: 'Approve once' }).click();
+    await expect.poll(() => changes.length).toBe(1);
+    expect(changes[0]).toMatchObject({ project_id: 7, input: { profile: 'lab' }, idempotency_key: expect.any(String) });
+});

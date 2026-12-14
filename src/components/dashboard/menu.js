@@ -13,6 +13,7 @@ import AIModelsDashboard from './views/AiModelsView';
 import DatasetsDashboard from './views/DatasetsView';
 import ExperimentsDashboard from './views/experiments/ExperimentsView';
 import ModelRegistryDashboard from './views/experiments/ModelRegistryView';
+import OrganizationsDashboard from './views/organizations/OrganizationsView';
 import ProjectsDashboard from './views/projects/ProjectsView';
 import GroupsDashboard from './views/GroupsView';
 import AuditDashboard from './views/AuditView';
@@ -142,18 +143,25 @@ export const MENU = [
         section: 'Organization',
         items: [
             {
-                view: 'projects',
-                icon: 'fa-diagram-project',
-                label: 'Projects',
-                lead: 'Organizations and their projects: members, quotas, budgets and secrets.',
-                component: ProjectsDashboard,
+                view: 'organizations',
+                icon: 'fa-building',
+                label: 'Organizations',
+                lead: 'Each organization by its groups (streams of work) and their projects: members, nodes, jobs and spend.',
+                component: OrganizationsDashboard,
             },
             {
                 view: 'groups',
                 icon: 'fa-users',
                 label: 'Groups',
-                lead: 'People you share models, nodes, renders and jobs with.',
+                lead: 'The streams of work of an organization: their members and what they share.',
                 component: GroupsDashboard,
+            },
+            {
+                view: 'projects',
+                icon: 'fa-diagram-project',
+                label: 'Projects',
+                lead: 'Projects of your organizations: members, quotas, budgets and secrets.',
+                component: ProjectsDashboard,
             },
             {
                 view: 'audit',

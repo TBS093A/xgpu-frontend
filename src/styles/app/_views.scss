@@ -606,3 +606,126 @@
     border: 1px solid $xg-border;
     border-radius: $xg-radius-sm;
 }
+
+// --- organizations: Organization -> Group -> Project ----------------------------------------------
+
+.org-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $xg-space-2;
+    margin-bottom: $xg-space-4;
+
+    &__picker {
+        margin-right: auto;
+
+        select {
+            min-width: 240px;
+        }
+    }
+}
+
+.org-hierarchy {
+    display: flex;
+    flex-direction: column;
+    gap: $xg-space-4;
+    margin-top: $xg-space-4;
+}
+
+.org-group {
+    .xg-card__title i {
+        color: $xg-accent-bright;
+        margin-right: $xg-space-1;
+    }
+
+    &__description,
+    &__meta,
+    &__empty {
+        margin: $xg-space-1 0 0;
+        font-size: $xg-text-sm;
+        color: $xg-text-muted;
+    }
+
+    &__meta {
+        font-size: $xg-text-xs;
+        color: $xg-text-subtle;
+    }
+
+    &__projects {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: $xg-space-3;
+        margin-top: $xg-space-3;
+    }
+}
+
+.org-project {
+    display: flex;
+    flex-direction: column;
+    gap: $xg-space-2;
+    padding: $xg-space-3;
+    background: $xg-surface-sunken;
+    border: 1px solid $xg-border;
+    border-left: 3px solid $xg-accent;
+    border-radius: $xg-radius-md;
+
+    &__header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: $xg-space-2;
+
+        code {
+            font-size: $xg-text-xs;
+            color: $xg-text-subtle;
+        }
+    }
+
+    &__name {
+        font-weight: $xg-weight-semibold;
+        font-size: $xg-text-md;
+        text-align: left;
+    }
+
+    &__description {
+        margin: 0;
+        font-size: $xg-text-xs;
+        color: $xg-text-muted;
+    }
+
+    &__facts {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: $xg-space-2;
+        margin: 0;
+
+        dt {
+            font-size: $xg-text-xs;
+            color: $xg-text-subtle;
+        }
+
+        dd {
+            margin: 0;
+            font-size: $xg-text-sm;
+        }
+    }
+
+    &__spend {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    &__move {
+        display: flex;
+        align-items: center;
+        gap: $xg-space-2;
+        font-size: $xg-text-xs;
+        color: $xg-text-subtle;
+
+        select {
+            flex: 1;
+        }
+    }
+}

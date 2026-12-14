@@ -43,7 +43,12 @@ export const slugify = (name) =>
         .replace(/[^a-z0-9._-]+/g, '-')
         .replace(/^[^a-z0-9]+|-+$/g, '');
 
-export const organizations = createListResource('/organizations');
+/** Organization -> Group (a stream of work) -> Project. */
+export const organizations = {
+    ...createListResource('/organizations'),
+    /** The dashboard of one organization: its groups, projects, members, nodes, jobs and spend. */
+    overview: (id) => client.get(`/organizations/${encodeURIComponent(id)}/overview`).then(data),
+};
 
 const projectPath = (id) => `/projects/${encodeURIComponent(id)}`;
 
@@ -61,6 +66,8 @@ export const projects = {
     get: (id) => client.get(projectPath(id)).then(data),
     create: (organizationId, body) =>
         client.post(`/organizations/${encodeURIComponent(organizationId)}/projects`, body).then(data),
+    /** Put the project into a group of its organization (`null`: out of any group). */
+    setGroup: (id, groupId) => client.put(`${projectPath(id)}/group`, { group_id: groupId }).then(data),
 
     members: projectChild('members'),
     serviceAccounts: {

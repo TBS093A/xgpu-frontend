@@ -1,5 +1,6 @@
 import React from 'react';
-import { GROUP_ROLES, GROUP_SHARED_LISTS, groups } from '../../../services';
+import { GROUP_ROLES, GROUP_SHARED_LISTS, groups, organizations } from '../../../services';
+import { useAsync } from '../../../hooks/useAsync';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
 import { shortId } from '../../../utils/format';
@@ -23,21 +24,46 @@ const PERMISSIONS = [
 
 const roleOptions = GROUP_ROLES.map((role) => ({ value: role, label: role }));
 
-/** Create (no `group`) or edit a group. */
-function GroupForm({ group, onSaved }) {
-    const initial = { name: group?.name || '', description: group?.description || '' };
+/**
+ * Create (no `group`) or edit a group. A group lives in an organization the user owns; one created
+ * before groups had an organization is attached to one here, once.
+ */
+function GroupForm({ group, organizationOptions, onSaved }) {
+    const pickOrganization = !group?.organization_id;
+    const initial = {
+        name: group?.name || '',
+        description: group?.description || '',
+        organization_id: group?.organization_id ? String(group.organization_id) : organizationOptions[0]?.value || '',
+    };
     PERMISSIONS.forEach(([flag, , byDefault]) => {
         initial[flag] = group?.[flag] ?? byDefault;
     });
-    const form = useForm(initial, validator({ name: [rules.required] }));
+    const form = useForm(
+        initial,
+        validator({ name: [rules.required], ...(pickOrganization && !group ? { organization_id: [rules.required] } : {}) }),
+    );
 
     const save = async () => {
-        const body = { ...form.values, name: form.values.name.trim() };
+        const { organization_id: org, ...rest } = form.values;
+        const body = { ...rest, name: rest.name.trim(), ...(pickOrganization && org ? { organization_id: Number(org) } : {}) };
         onSaved(group ? await groups.update(group.id, body) : await groups.create(body));
     };
 
     return (
         <Form title={group ? 'EDIT GROUP' : 'NEW GROUP'} onSubmit={save} disabled={!form.isValid} submitLabel={group ? 'SAVE' : 'CREATE'}>
+            {pickOrganization && (
+                <Field
+                    {...form.field('organization_id')}
+                    label="ORGANIZATION"
+                    type="select"
+                    options={group ? [{ value: '', label: 'Not attached yet' }].concat(organizationOptions) : organizationOptions}
+                    help={
+                        organizationOptions.length
+                            ? 'Groups are streams of work inside an organization you own.'
+                            : 'Create an organization first (Organization → Organizations).'
+                    }
+                />
+            )}
             <Field {...form.field('name')} label="NAME" />
             <Field {...form.field('description')} label="DESCRIPTION" />
             {PERMISSIONS.map(([flag, label]) => (
@@ -148,8 +174,9 @@ function GroupDetails({ group, canManage, run, onChanged, refresh }) {
     );
 }
 
-const columns = [
+const columnsWith = (orgName) => [
     { label: 'Name', value: (group) => group.name },
+    { label: 'Organization', value: (group) => orgName(group.organization_id) },
     { label: 'Description', value: (group) => group.description },
     { label: 'Members', value: (group) => group.members.length },
     {
@@ -164,6 +191,14 @@ const GroupsDashboard = () => {
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
     const canManage = useCanManage('admin_id');
+    const ownsOrganization = useCanManage('owner_id');
+    const orgs = useAsync(() => organizations.list({ page: 1, limit: 1000 }).then((page) => page.items), []);
+    const orgItems = orgs.data || [];
+    const orgName = (id) => (id ? orgItems.find((org) => org.id === id)?.name || `#${id}` : 'Not attached');
+    const organizationOptions = orgItems
+        .filter(ownsOrganization)
+        .map((org) => ({ value: String(org.id), label: `${org.name} (${org.slug})` }));
+    const columns = columnsWith(orgName);
 
     const actions = (group) =>
         canManage(group)
@@ -204,12 +239,14 @@ const GroupsDashboard = () => {
                 )}
                 onCreate={() => open('create')}
                 createLabel="New Group"
-                emptyText="No groups yet. Groups let you share models, nodes, renders and jobs."
+                emptyText="No groups yet. A group is a stream of work inside an organization: its projects, members and what they share."
             />
             {modal && (
                 <Modal onClose={close}>
-                    {modal.type === 'create' && <GroupForm onSaved={saved} />}
-                    {modal.type === 'edit' && <GroupForm group={modal.item} onSaved={saved} />}
+                    {modal.type === 'create' && <GroupForm organizationOptions={organizationOptions} onSaved={saved} />}
+                    {modal.type === 'edit' && (
+                        <GroupForm group={modal.item} organizationOptions={organizationOptions} onSaved={saved} />
+                    )}
                 </Modal>
             )}
         </>

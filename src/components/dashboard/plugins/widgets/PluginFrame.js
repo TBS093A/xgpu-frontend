@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { plugins } from '../../../../services';
 import { acceptsInput, sameGrant, writable } from './framePolicy';
 import { Message, Modal, Skeleton } from '../../../ui';
-import { usePageOperations } from '../PageOperations';
+import { submitOperation, usePageOperations } from '../PageOperations';
 
 // Only this constant bootstrap runs before the frame receives its private MessagePort.
 // The plugin source is sent as data, never interpolated into host HTML or evaluated here.
@@ -28,6 +28,8 @@ addEventListener('message', function init(event) {
         });
     }
     window.xgpu = Object.freeze({
+        context: event.data.context,
+        readScope: () => request('scope', event.data.context?.scopeOperation, {}),
         read: (name, input = {}) => request('read', name, input),
         requestWrite: (name, input = {}) => request('write', name, input)
     });
@@ -64,7 +66,7 @@ export default function PluginFrame({ props, children }) {
     const host = useRef(ops);
     host.current = ops;
     const { operation, frame } = props;
-    const needsProject = frame.version === 2 && !ops.projectId;
+    const needsProject = frame.version === 2 && !ops.projectId && !ops.aggregate;
     const grants = JSON.stringify(props.actions || []);
     const permissions = JSON.stringify(props.operations || []);
 
@@ -116,14 +118,26 @@ export default function PluginFrame({ props, children }) {
                 if (!Number.isSafeInteger(id) || busy || !acceptsInput(op, input)) return deny();
                 if (write) {
                     if (!writes.includes(name) || !writable(op) || !snapshot.projectId) return deny();
-                } else if (kind !== 'read' || !allowed.has(name) || !canRead(snapshot, name)) return deny();
+                } else if (kind === 'scope') {
+                    if (!snapshot.aggregate || name !== props.scopeOperation || !allowed.has(name) || !canRead(snapshot,name)) return deny();
+                } else if (snapshot.aggregate || kind !== 'read' || !allowed.has(name) || !canRead(snapshot, name)) return deny();
                 const now = Date.now();
                 calls = calls.filter((t) => t > now - 60000);
                 if (calls.length >= 30) return deny();
                 busy = true;
                 try {
                     calls.push(now);
-                    if (write) {
+                    if (kind === 'scope') {
+                        const items = [];
+                        for (const { id: pid, ...labels } of snapshot.scope) {
+                            if (!active) return;
+                            try {
+                                const record = await submitOperation(name, {}, pid);
+                                items.push({ ...labels, output: record.output_payload });
+                            } catch { items.push({ ...labels, failed: true }); }
+                        }
+                        if (active) channel.port1.postMessage({id,ok:true,output:items});
+                    } else if (write) {
                         const accepted = await confirm({ name, input, op, plugin: snapshot.plugin, project: snapshot.projectId });
                         if (!active) return;
                         if (!accepted) return deny();
@@ -157,19 +171,22 @@ export default function PluginFrame({ props, children }) {
             link.current?.channel.port1.close();
             link.current = null;
         };
-    }, [failed, frame.sha256, frame.version, operation, permissions, grants, needsProject]);
+    }, [props.scopeOperation, failed, frame.sha256, frame.version, operation, permissions, grants, needsProject]);
 
     if (needsProject) return <Message>Choose a project to use these controls.</Message>;
     if (failed) return <><Message type="warning">Custom view unavailable. Showing standard controls.</Message>{children}</>;
     return <>
         {review && <Modal label="Review plugin request" onClose={() => review.finish(false)}>
             <h2>Review plugin request</h2>
-            <p><strong>{review.plugin.plugin_id}</strong> · {review.plugin.version} · Project #{review.project}</p>
-            <code>{review.name}</code>
+            <p><strong>{review.plugin.plugin_id}</strong> · {review.plugin.version} · Project {ops.scope?.[0]?.project || '#' + review.project}</p>
             <p>{review.op.summary}</p>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '35vh', overflow: 'auto' }}>
-                {JSON.stringify(review.input, null, 2)}
-            </pre>
+            <dl style={{ display:'grid', gridTemplateColumns:'minmax(90px, 30%) 1fr', gap:8, maxHeight:'36vh', overflow:'auto' }}>
+                {Object.entries(review.input).map(([field, value]) => <React.Fragment key={field}>
+                    <dt>{review.op.input_schema?.properties?.[field]?.title || field.replaceAll('_',' ')}</dt>
+                    <dd style={{ margin:0, overflowWrap:'anywhere', whiteSpace:'pre-wrap' }}>{String(value)}</dd>
+                </React.Fragment>)}
+            </dl>
+            <small>{review.name}</small>
             <div className="xg-btn-row">
                 <button className="xg-btn xg-btn--secondary" type="button" onClick={() => review.finish(false)}>Cancel</button>
                 <button className="xg-btn" type="button" onClick={() => review.finish(true)}>Approve once</button>
@@ -183,7 +200,7 @@ export default function PluginFrame({ props, children }) {
                 const current = link.current;
                 if (!current || current.started) return setFailed(true);
                 current.started = true;
-                event.currentTarget.contentWindow.postMessage({ source: current.script }, '*', [current.channel.port2]);
+                event.currentTarget.contentWindow.postMessage({ source: current.script, context: props.hierarchy ? { view: props.view, aggregate: ops.aggregate, scopeOperation: props.scopeOperation, project: ops.scope?.[0]?.project, group: ops.scope?.[0]?.group, organization: ops.scope?.[0]?.organization, enabled: (props.integrations || []).filter(id => ops.enabled?.includes(id)) } : undefined }, '*', [current.channel.port2]);
             }} />}
     </>;
 }

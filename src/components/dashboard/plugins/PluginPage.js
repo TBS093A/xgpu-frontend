@@ -7,6 +7,7 @@ import { useDashboard } from '../DashboardContext';
 import { useProjectOptions } from '../projectOptions';
 import { PageOperationsProvider } from './PageOperations';
 import { usesProject } from './templates';
+import ProjectScope from './ProjectScope';
 import { PluginNode } from './widgets';
 
 const PROJECT_KEY = 'xgpu.plugin-project';
@@ -54,6 +55,11 @@ export default function PluginPage() {
         ) : null;
     }
 
+    if (definition.layout[0]?.props?.hierarchy === true) return (
+        <ProjectScope plugin={page.plugin} page={definition} selected={projectId} choose={setProjectId}>
+            <div className="plugin-page">{definition.layout.map((node, i) => <PluginNode key={i} node={node} />)}</div>
+        </ProjectScope>
+    );
     const needsProject = usesProject(definition.layout);
     return (
         <PageOperationsProvider key={JSON.stringify([page.plugin.plugin_id, page.plugin.version, definition.id, validProject])} plugin={page.plugin} projectId={needsProject ? validProject : ''}>

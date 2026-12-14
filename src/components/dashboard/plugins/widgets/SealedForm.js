@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Message } from '../../../ui';
 import { usePageOperations } from '../PageOperations';
 
@@ -23,6 +23,18 @@ export default function SealedForm({ spec, operation }) {
     const [variant, setVariant] = useState(Object.keys(spec.variants)[0]);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(null);
+    const [existing, setExisting] = useState([]);
+    const [selected, setSelected] = useState('');
+    const lookup = spec.lookup;
+    const profile = existing.find(row => row[lookup?.key] === selected);
+    useEffect(() => {
+        if (!lookup || !ops.projectId || ops.operation(lookup.operation)?.mutating !== false) return;
+        let active = true;
+        ops.read(lookup.operation, {}).then(data => {
+            if (active) setExisting((data.items || []).filter(row => row[lookup.revision] > 0));
+        }).catch(() => { if (active) setExisting([]); });
+        return () => {active = false;};
+    }, [lookup, ops.read, ops.projectId]);
     const messages = spec.messages || {};
     if (!ops.operation(spec.challenge)) return <Message type="warning">Encryption operation unavailable.</Message>;
     if (!ops.projectId) return <Message>{messages.project || 'Choose a project.'}</Message>;
@@ -38,11 +50,16 @@ export default function SealedForm({ spec, operation }) {
         setMessage(null);
         try {
             const values = Object.fromEntries(new FormData(form));
+            if (lookup) {
+                values[lookup.field] = profile?.[lookup.revision] || 0;
+                values[spec.selector] = variant;
+            }
             const challenge = await ops.submit(spec.challenge, { project_id: Number(ops.projectId) });
             const envelope = await seal(values, challenge.output_payload);
             const result = await ops.submit(operation, { project_id: Number(ops.projectId), ...envelope });
             if (result.status !== 'SUCCEEDED') throw new Error();
             form.reset();
+            setSelected("");
             setMessage(<Message type="success">{messages.success || 'Submission completed.'}</Message>);
             ops.refresh();
         } catch {
@@ -56,17 +73,25 @@ export default function SealedForm({ spec, operation }) {
     return (
         <form className="form operation-form" autoComplete="off" onSubmit={submit}>
             <fieldset disabled={busy} style={{ border: 0, padding: 0, display: 'grid', gap: '0.8rem' }}>
+                {lookup && existing.length > 0 && <label className="xg-label">Connection
+                    <select className="status-filter" value={selected} onChange={e=>{
+                        setSelected(e.target.value);
+                        const row = existing.find(item=>item[lookup.key]===e.target.value);
+                        if(row) setVariant(row[spec.selector]);
+                    }}><option value="">New connection</option>{existing.map(row=><option key={row[lookup.key]} value={row[lookup.key]}>Replace keys · {row[lookup.key]}</option>)}</select>
+                </label>}
                 <label className="xg-label">{spec.label}
-                    <select className="status-filter" name={spec.selector} value={variant}
+                    <select className="status-filter" disabled={Boolean(profile)} name={spec.selector} value={variant}
                         onChange={(e) => { setVariant(e.target.value); setMessage(null); }}>
                         {Object.keys(spec.variants).map((v) => <option value={v} key={v}>{v.toUpperCase()}</option>)}
                     </select>
                 </label>
                 {[...spec.fields, ...spec.variants[variant]].map((field) => (
-                    <label className="xg-label" key={variant + field.name}>{field.label}
+                    <label className="xg-label" key={selected + variant + field.name}>{field.label}
                         <input className="xg-input" name={field.name} required={!field.optional}
                             type={field.secret ? 'password' : field.type || 'text'} autoComplete={field.secret ? 'new-password' : 'off'}
-                            data-secret={field.secret || undefined} defaultValue={field.default} min={0} maxLength={8192} />
+                            data-secret={field.secret || undefined} readOnly={Boolean(profile && field.name === lookup?.identity)}
+                            defaultValue={field.secret ? '' : profile?.[field.name === lookup?.identity ? lookup.key : field.name] ?? field.default} min={0} maxLength={8192} />
                     </label>
                 ))}
                 <div className="xg-btn-row"><button type="submit" className="xg-btn">{busy ? 'Verifying…' : spec.submit}</button></div>

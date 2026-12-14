@@ -25,7 +25,7 @@ const PageOperationsContext = createContext(null);
  * @param plugin     the plugin (GET /plugins item): its operations are the only ones a page runs
  * @param projectId  the project chosen on the page ('' = none), for {{project_id}}
  */
-export function PageOperationsProvider({ plugin, projectId, children }) {
+export function PageOperationsProvider({ plugin, projectId, scope, enabled, aggregate, children }) {
     const [version, setVersion] = useState(0);
     const cache = useRef(new Map());
 
@@ -57,7 +57,7 @@ export function PageOperationsProvider({ plugin, projectId, children }) {
 
     const value = useMemo(
         () => ({
-            plugin,
+            plugin, scope, enabled, aggregate,
             projectId,
             version,
             operation: (name) => operations.get(name),
@@ -68,7 +68,7 @@ export function PageOperationsProvider({ plugin, projectId, children }) {
                 ? submitOperation(name, input, projectId, idempotencyKey)
                 : Promise.reject(new Error('Undeclared plugin operation.')),
         }),
-        [plugin, projectId, version, operations, read, refresh],
+        [plugin, projectId, scope, enabled, aggregate, version, operations, read, refresh],
     );
     return <PageOperationsContext.Provider value={value}>{children}</PageOperationsContext.Provider>;
 }

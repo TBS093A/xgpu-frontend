@@ -189,7 +189,7 @@ test('a project frame requires one user confirmation and a fresh registry grant'
     const changes = [];
     await page.route(/\/api\/plugins(\?.*)?$/, route => route.fulfill({ json: { items: [plugin] } }));
     await page.route(/\/api\/projects(\?.*)?$/, route =>
-        route.fulfill({ json: { items: [{ id: 7, name: 'Research', slug: 'research' }] } }));
+        route.fulfill({ json: [{ id: 7, name: 'Research', slug: 'research' }] }));
     await page.route(/\/api\/plugins\/operations(\?.*)?$/, route => {
         if (route.request().method() !== 'POST') return route.fulfill({ json: { items: [] } });
         const body = route.request().postDataJSON();

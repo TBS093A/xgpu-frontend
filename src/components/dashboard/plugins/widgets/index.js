@@ -3,6 +3,7 @@
 import React from 'react';
 import { Message } from '../../../ui';
 import { PluginErrorBoundary } from '../../views/plugins/PluginErrorBoundary';
+import PluginFrame from './PluginFrame';
 import { Callout, Grid, MarkdownBlock, Stack, Text } from './layout';
 import { OperationButton, OperationForm, OperationHistory, OperationResult, OperationTable, Stat } from './operations';
 
@@ -22,7 +23,8 @@ export const WIDGETS = {
 
 /** One node of a page and its children; a failing widget shows an error instead of the page dying. */
 export function PluginNode({ node }) {
-    const Widget = WIDGETS[node?.type];
+    // The stack's children remain usable on older hosts and if the frame cannot start.
+    const Widget = node?.type === 'stack' && node.props?.frame ? PluginFrame : WIDGETS[node?.type];
     if (!Widget) {
         return <Message type="warning">This dashboard cannot show “{String(node?.type)}” yet: update XGPU to see this part of the plugin.</Message>;
     }

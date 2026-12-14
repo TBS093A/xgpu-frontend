@@ -30,13 +30,14 @@ export function PageOperationsProvider({ plugin, projectId, children }) {
     const cache = useRef(new Map());
 
     const operations = useMemo(
-        () => Object.fromEntries((plugin?.operations || []).map((operation) => [operation.name, operation])),
+        () => new Map((plugin?.operations || []).map((operation) => [operation.name, operation])),
         [plugin],
     );
 
     /** Output of `operationName` for `input` (shared, cached until refresh()). */
     const read = useCallback(
         (operationName, input) => {
+            if (!operations.has(operationName)) return Promise.reject(new Error('Undeclared plugin operation.'));
             const key = `${version}|${operationName}|${JSON.stringify(input)}`;
             if (!cache.current.has(key)) {
                 cache.current.set(
@@ -46,7 +47,7 @@ export function PageOperationsProvider({ plugin, projectId, children }) {
             }
             return cache.current.get(key);
         },
-        [version, projectId],
+        [version, projectId, operations],
     );
 
     const refresh = useCallback(() => {
@@ -59,11 +60,13 @@ export function PageOperationsProvider({ plugin, projectId, children }) {
             plugin,
             projectId,
             version,
-            operation: (name) => operations[name],
+            operation: (name) => operations.get(name),
             context: (extra = {}) => ({ project_id: projectId ? Number(projectId) : undefined, ...extra }),
             read,
             refresh,
-            submit: (name, input, idempotencyKey) => submitOperation(name, input, projectId, idempotencyKey),
+            submit: (name, input, idempotencyKey) => operations.has(name)
+                ? submitOperation(name, input, projectId, idempotencyKey)
+                : Promise.reject(new Error('Undeclared plugin operation.')),
         }),
         [plugin, projectId, version, operations, read, refresh],
     );

@@ -56,7 +56,7 @@ export default function PluginPage() {
 
     const needsProject = usesProject(definition.layout);
     return (
-        <PageOperationsProvider plugin={page.plugin} projectId={needsProject ? validProject : ''}>
+        <PageOperationsProvider key={JSON.stringify([page.plugin.plugin_id, page.plugin.version, definition.id, validProject])} plugin={page.plugin} projectId={needsProject ? validProject : ''}>
             <div className="plugin-page">
                 {needsProject && <ProjectPicker projects={projects} projectId={projectId} onChange={setProjectId} />}
                 {definition.layout.map((node, index) => (

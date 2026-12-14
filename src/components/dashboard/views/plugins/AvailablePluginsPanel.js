@@ -84,7 +84,7 @@ export function AvailablePluginsPanel({ onInstalled, onNotice }) {
                             <input
                                 type="url"
                                 className="xg-input"
-                                placeholder="Service URL, e.g. http://xgpu-infra:8000"
+                                placeholder="Service URL, e.g. http://plugin-service:8000"
                                 aria-label={`Service URL of ${item.plugin_id}`}
                                 value={baseUrls[item.repo] || ''}
                                 onChange={(e) => setBaseUrls({ ...baseUrls, [item.repo]: e.target.value })}

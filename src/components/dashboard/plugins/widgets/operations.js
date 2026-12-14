@@ -10,6 +10,7 @@ import { OperationDetails, OperationOutput } from '../OperationDetails';
 import { formatValue, labelOf } from '../formatters';
 import { useOperationOutput, usePageOperations } from '../PageOperations';
 import { fillTemplate, getPath } from '../templates';
+import SealedForm from './SealedForm';
 import { actionLabel, useOperationActions } from './actions';
 
 /** Loading / error / "choose a project" states around an operation's output. */
@@ -127,6 +128,9 @@ export function OperationForm({ props }) {
     const operation = ops.operation(props.operation);
     const [record, setRecord] = useState(null);
     if (!operation) return <Message>The plugin does not offer {props.operation}.</Message>;
+    if (props.sealed_form) return <Titled title={props.title || operation.summary}>
+        <SealedForm key={ops.projectId} spec={props.sealed_form} operation={operation.name} />
+    </Titled>;
     return (
         <Titled title={props.title || operation.summary}>
             <SchemaOperationForm

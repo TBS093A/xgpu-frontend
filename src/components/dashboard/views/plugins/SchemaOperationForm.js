@@ -56,7 +56,7 @@ function SchemaField({ name, field, def, required, value, onChange }) {
  * remote code. `initial` prefills fields (e.g. from a table row); onSubmit({ operation_name,
  * input, idempotency_key }) may throw, the error is shown in the form.
  */
-export function SchemaOperationForm({ operation, onSubmit, onCancel, initial = {}, title, submitLabel, compact = false }) {
+export function SchemaOperationForm({ operation, onSubmit, onCancel, initial = {}, title, submitLabel, compact = false, grid = false, cancelLabel = 'Cancel' }) {
     const schema = operation?.input_schema || {};
     const properties = useMemo(() => schema.properties || {}, [schema]);
     const required = useMemo(() => new Set(schema.required || []), [schema]);
@@ -88,7 +88,8 @@ export function SchemaOperationForm({ operation, onSubmit, onCancel, initial = {
     };
 
     return (
-        <form className="form operation-form" onSubmit={handleSubmit}>
+        <form className="form operation-form" onSubmit={handleSubmit}
+            style={grid ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '0.6rem', alignItems: 'end' } : undefined}>
             {title !== null && <h2>{title || operation.summary || operation.name}</h2>}
             {!compact && (
                 <>
@@ -130,7 +131,7 @@ export function SchemaOperationForm({ operation, onSubmit, onCancel, initial = {
                 </button>
                 {onCancel && (
                     <button type="button" className="xg-btn xg-btn--secondary" onClick={onCancel}>
-                        Cancel
+                        {cancelLabel}
                     </button>
                 )}
             </div>

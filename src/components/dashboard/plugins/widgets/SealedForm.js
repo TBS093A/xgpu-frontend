@@ -24,6 +24,7 @@ export default function SealedForm({ spec, operation }) {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(null);
     const [existing, setExisting] = useState([]);
+    const [target, setTarget] = useState(null);
     const [selected, setSelected] = useState('');
     const lookup = spec.lookup;
     const profile = existing.find(row => row[lookup?.key] === selected);
@@ -31,20 +32,19 @@ export default function SealedForm({ spec, operation }) {
         if (!lookup || !ops.projectId || ops.operation(lookup.operation)?.mutating !== false) return;
         let active = true;
         ops.read(lookup.operation, {}).then(data => {
-            if (active) setExisting((data.items || []).filter(row => row[lookup.revision] > 0));
+            if (active) {setTarget(data);setExisting((data.items || []).filter(row => row[lookup.revision] > 0));}
         }).catch(() => { if (active) setExisting([]); });
         return () => {active = false;};
     }, [lookup, ops.read, ops.projectId]);
     const messages = spec.messages || {};
     if (!ops.operation(spec.challenge)) return <Message type="warning">Encryption operation unavailable.</Message>;
     if (!ops.projectId) return <Message>{messages.project || 'Choose a project.'}</Message>;
-    if (typeof window === 'undefined' || !window.isSecureContext || !window.crypto?.subtle) {
-        return <Message type="warning">Open XGPU over HTTPS or localhost to use encrypted forms.</Message>;
-    }
+    const secure = typeof window !== 'undefined' && window.isSecureContext && Boolean(window.crypto?.subtle);
+    const blocked = !secure || (lookup && !target) || target?.can_manage === false;
 
     async function submit(event) {
         event.preventDefault();
-        if (busy) return;
+        if (busy || blocked) return;
         const form = event.currentTarget;
         setBusy(true);
         setMessage(null);
@@ -53,6 +53,7 @@ export default function SealedForm({ spec, operation }) {
             if (lookup) {
                 values[lookup.field] = profile?.[lookup.revision] || 0;
                 values[spec.selector] = variant;
+                if (target?.scope_id != null) values.scope_id = target.scope_id;
             }
             const challenge = await ops.submit(spec.challenge, { project_id: Number(ops.projectId) });
             const envelope = await seal(values, challenge.output_payload);
@@ -72,7 +73,10 @@ export default function SealedForm({ spec, operation }) {
 
     return (
         <form className="form operation-form" autoComplete="off" onSubmit={submit}>
-            <fieldset disabled={busy} style={{ border: 0, padding: 0, display: 'grid', gap: '0.8rem' }}>
+            {target?.scope_label && <p><strong>{target.scope_label}</strong></p>}
+            {target?.can_manage === false && <Message type="warning">{target.reason || 'Insufficient permissions.'}</Message>}
+            {!secure && <Message type="warning">Open XGPU over HTTPS or localhost to enter credentials.</Message>}
+            <fieldset disabled={busy || blocked} style={{ border: 0, padding: 0, display: 'grid', gap: '0.8rem' }}>
                 {lookup && existing.length > 0 && <label className="xg-label">Connection
                     <select className="status-filter" value={selected} onChange={e=>{
                         setSelected(e.target.value);

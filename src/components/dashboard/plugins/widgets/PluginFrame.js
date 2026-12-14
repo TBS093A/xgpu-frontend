@@ -29,6 +29,7 @@ addEventListener('message', function init(event) {
     }
     window.xgpu = Object.freeze({
         context: event.data.context,
+        openLink: url => request('external', '', url),
         readScope: () => request('scope', event.data.context?.scopeOperation, {}),
         read: (name, input = {}) => request('read', name, input),
         requestWrite: (name, input = {}) => request('write', name, input)
@@ -56,10 +57,16 @@ function canRead(ops, name) {
     return op?.mode === 'sync' && op.mutating === false;
 }
 
+function githubLink(value) {
+    if (typeof value !== 'string' || value.length > 1024 || value.split('/').some(v => v === '..' || v === '.')) return false;
+    return /^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+(?:\/(?:pull\/\d+|actions\/runs\/\d+|tree\/[a-zA-Z0-9_./-]+))?$/.test(value);
+}
+
 export default function PluginFrame({ props, children }) {
     const ops = usePageOperations();
     const [failed, setFailed] = useState(false);
     const [doc, setDoc] = useState(null);
+    const [external, setExternal] = useState('');
     const [review, setReview] = useState(null);
     const [ready, setReady] = useState(false);
     const link = useRef(null);
@@ -115,7 +122,13 @@ export default function PluginFrame({ props, children }) {
                 const snapshot = host.current;
                 const op = snapshot.operation(name);
                 const deny = () => channel.port1.postMessage({ id, ok: false });
-                if (!Number.isSafeInteger(id) || busy || !acceptsInput(op, input)) return deny();
+                if (!Number.isSafeInteger(id) || busy) return deny();
+                if (kind === 'external') {
+                    if (frame.version !== 2 || !githubLink(input)) return deny();
+                    setExternal(current => current || input);
+                    return channel.port1.postMessage({id,ok:true,output:{}});
+                }
+                if (!acceptsInput(op, input)) return deny();
                 if (write) {
                     if (!writes.includes(name) || !writable(op) || !snapshot.projectId) return deny();
                 } else if (kind === 'scope') {
@@ -176,6 +189,11 @@ export default function PluginFrame({ props, children }) {
     if (needsProject) return <Message>Choose a project to use these controls.</Message>;
     if (failed) return <><Message type="warning">Custom view unavailable. Showing standard controls.</Message>{children}</>;
     return <>
+        {external && <Modal label="Open GitHub link" onClose={() => setExternal('')}>
+            <h2>Open GitHub link</h2>
+            <p style={{overflowWrap:'anywhere'}}><a href={external} target="_blank" rel="noopener noreferrer" onClick={()=>setExternal('')}>{external}</a></p>
+            <button type="button" className="xg-btn xg-btn--secondary" onClick={()=>setExternal('')}>Cancel</button>
+        </Modal>}
         {review && <Modal label="Review plugin request" onClose={() => review.finish(false)}>
             <h2>Review plugin request</h2>
             <p><strong>{review.plugin.plugin_id}</strong> · {review.plugin.version} · Project {ops.scope?.[0]?.project || '#' + review.project}</p>

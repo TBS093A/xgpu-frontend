@@ -20,18 +20,25 @@ export default function ProjectScope({ children, plugin, page, selected, choose 
     const registry = usePluginUi();
     const data = useAsync(async () => Promise.all([organizations.list(), allGroups(), projects.list()]), []);
     const [org, setOrg] = useState(null);
-    const [group, setGroup] = useState('');
+    const [pickedGroup, setGroup] = useState(null);
     const [os, gs, ps] = (data.data || []).map(x => x.items);
     if (!ps) return <p>{data.error ? 'Cannot load project scope.' : 'Loading projects…'}</p>;
     const remembered = ps.find(x => String(x.id) === selected);
     const orgId = org ?? String(remembered?.organization_id ?? ps[0]?.organization_id ?? os[0]?.id ?? '');
     const inOrg = x => String(x.organization_id) === orgId;
-    const visible = ps.filter(x => inOrg(x) && (!group || String(x.group_id) === group));
+    const streams = gs.filter(inOrg);
+    const inOrganization = ps.filter(inOrg);
+    const groupOf = x => String(x.group_id ?? 'ungrouped');
+    const choices = streams.map(g => ({id: String(g.id), name: g.name}));
+    if (inOrganization.some(p => p.group_id == null)) choices.push({id:'ungrouped', name:'Ungrouped'});
+    const preferred = remembered && inOrg(remembered) ? remembered : inOrganization[0];
+    const group = pickedGroup ?? (preferred ? groupOf(preferred) : choices[0]?.id ?? '');
+    const visible = inOrganization.filter(x => group === '*' || groupOf(x) === group);
     const multi = Boolean(page.layout[0].props.scopeOperation);
     const all = multi && selected === '*';
     const current = visible.find(x => String(x.id) === selected) || (!all && visible.length === 1 ? visible[0] : null);
     const scope = (all ? visible : current ? [current] : []).map(x => ({
-        id: x.id, project: x.name, group: gs.find(g => g.id === x.group_id)?.name || 'Ungrouped',
+        id: x.id, project: x.name, group: streams.find(g => String(g.id) === groupOf(x))?.name || 'Ungrouped',
         organization: os.find(o => String(o.id) === orgId)?.name
     }));
     const projectId = current ? String(current.id) : '';
@@ -44,9 +51,9 @@ export default function ProjectScope({ children, plugin, page, selected, choose 
     </label>;
     return <>
         <div className="plugin-page__toolbar" style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'end'}}>
-            {picker('Organization', os, orgId, id => {setOrg(id);setGroup('');choose('');})}
-            {picker('Group', gs.filter(inOrg), group, id => {setGroup(id);choose('');}, 'All groups')}
-            {picker('Project', multi ? [{id:'*', name:'All visible projects'}, ...visible] : visible,
+            {picker('Organization', os, orgId, id => {setOrg(id);setGroup(null);choose('');})}
+            {picker('Group', multi ? [...choices,{id:'*', name:'All groups'}] : choices, group, id => {setGroup(id);choose(multi ? '*' : '');})}
+            {picker('Project', multi ? [{id:'*', name:group === '*' ? 'All projects in organization' : 'All projects in group'}, ...visible] : visible,
                 all ? '*' : projectId, choose, 'Choose a project')}
             <button type="button" className="xg-btn xg-btn--secondary" onClick={()=>open('organizations',orgId)}>Manage hierarchy</button>
         </div>

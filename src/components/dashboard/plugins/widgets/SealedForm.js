@@ -23,9 +23,11 @@ export default function SealedForm({ spec, operation }) {
     const [variant, setVariant] = useState(Object.keys(spec.variants)[0]);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(null);
-    if (!ops.projectId) return <Message>Choose a project to manage credentials.</Message>;
+    const messages = spec.messages || {};
+    if (!ops.operation(spec.challenge)) return <Message type="warning">Encryption operation unavailable.</Message>;
+    if (!ops.projectId) return <Message>{messages.project || 'Choose a project.'}</Message>;
     if (typeof window === 'undefined' || !window.isSecureContext || !window.crypto?.subtle) {
-        return <Message type="warning">Open XGPU over HTTPS or localhost to encrypt credentials.</Message>;
+        return <Message type="warning">Open XGPU over HTTPS or localhost to use encrypted forms.</Message>;
     }
 
     async function submit(event) {
@@ -41,10 +43,10 @@ export default function SealedForm({ spec, operation }) {
             const result = await ops.submit(operation, { project_id: Number(ops.projectId), ...envelope });
             if (result.status !== 'SUCCEEDED') throw new Error();
             form.reset();
-            setMessage(<Message type="success">Credentials verified and saved.</Message>);
+            setMessage(<Message type="success">{messages.success || 'Submission completed.'}</Message>);
             ops.refresh();
         } catch {
-            setMessage(<Message type="warning">Could not verify or save. Check the region, credentials, permissions and current revision.</Message>);
+            setMessage(<Message type="warning">{messages.error || 'Submission failed. Check the values and try again.'}</Message>);
         } finally {
             form.querySelectorAll('[data-secret]').forEach((input) => { input.value = ''; });
             setBusy(false);

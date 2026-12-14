@@ -117,3 +117,50 @@ test('a plugin page of a plugin that is gone says so', async ({ page, backend, s
     await expect(page.locator('.xg-page-header__title')).toHaveText('Plugin page unavailable');
     await expect(page.locator('.xg-nav__group--plugin')).toHaveCount(0);
 });
+
+
+test('installed frame gets only the declared read API and disappears on disable', async ({ page, backend, signIn }) => {
+    const user = await backend.user('frame-reader');
+    const script = `(async () => {
+        const data = await xgpu.read('demo.list_machines');
+        let denied = 0;
+        try { parent.document.title; } catch { denied++; }
+        try { await xgpu.read('demo.destroy_machine'); } catch { denied++; }
+        try { await xgpu.read('demo.list_machines', { project_id: 3 }); } catch { denied++; }
+        document.body.textContent = data.items[0].name + '/' + denied;
+    })()`;
+    const plugin = JSON.parse(JSON.stringify(PLUGIN));
+    plugin.operations.push({ name: 'demo.ui', mode: 'sync', mutating: false, input_schema: { type: 'object' } });
+    plugin.ui.sections[0].pages[0].layout = [{
+        type: 'stack',
+        props: {
+            operation: 'demo.ui',
+            operations: ['demo.list_machines'],
+            frame: { title: 'Machines', version: 1, sha256: require('node:crypto').createHash('sha256').update(script).digest('base64') },
+        },
+        children: [{ type: 'text', props: { text: 'Standard view' } }],
+    }];
+    let installed = false;
+    const calls = [];
+    await page.route(/\/api\/plugins(\?.*)?$/, route =>
+        route.fulfill({ json: { catalog_version: 1, items: installed ? [plugin] : [] } }));
+    await page.route(/\/api\/plugins\/operations(\?.*)?$/, route => {
+        if (route.request().method() !== 'POST') return route.fulfill({ json: { items: [] } });
+        const { operation_name } = route.request().postDataJSON();
+        calls.push(operation_name);
+        const output_payload = operation_name === 'demo.ui' ? { script } : { items: MACHINES };
+        return route.fulfill({ json: { status: 'SUCCEEDED', output_payload } });
+    });
+    await signIn(user);
+    const menu = page.locator('.xg-nav__group--plugin');
+    await expect(menu).toHaveCount(0);
+    installed = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await menu.getByRole('button', { name: 'Machines' }).click();
+    await expect(page.frameLocator('iframe[title="Machines"]').locator('body')).toHaveText('gpu-01/3');
+    expect(calls).toEqual(['demo.ui', 'demo.list_machines']);
+    plugin.state = 'DISABLED';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(menu).toHaveCount(0);
+    await expect(page.locator('iframe[title="Machines"]')).toHaveCount(0);
+});

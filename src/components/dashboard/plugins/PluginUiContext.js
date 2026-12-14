@@ -1,7 +1,7 @@
 // The dashboard sections plugins contribute (manifest `ui`, see xgpu-backend xgpu/plugins/ui.py):
-// loaded once from GET /plugins, turned into navigation sections and pages. Only ENABLED plugins
+// loaded from GET /plugins, turned into navigation sections and pages. Only ENABLED plugins
 // with a `ui` show up; their views are `plugin:<plugin id>:<page id>`.
-import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { plugins as pluginsApi } from '../../../services';
 import { useAsync } from '../../../hooks/useAsync';
 import { accentStyle } from './accent';
@@ -48,7 +48,25 @@ const placeholder = (view, loading) => ({
 const PluginUiContext = createContext({ sections: [], loading: false, resolve: () => null, reload: () => {} });
 
 export function PluginUiProvider({ children }) {
-    const state = useAsync(() => pluginsApi.list(), []);
+    const previous = useRef();
+    const state = useAsync(async () => {
+        const data = await pluginsApi.list();
+        // Keep mounted views stable when another tab checks for plugin changes.
+        if (JSON.stringify(data) !== JSON.stringify(previous.current)) previous.current = data;
+        return previous.current;
+    }, []);
+    const reload = state.reload;
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState === 'visible') reload();
+        };
+        const timer = setInterval(refresh, 60000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [reload]);
     const enabled = useMemo(
         () => (state.data?.items || []).filter((plugin) => plugin.state === 'ENABLED' && plugin.ui?.sections?.length),
         [state.data],

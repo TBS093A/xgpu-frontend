@@ -9,10 +9,10 @@ import { resources } from '../../../../redux/resources';
 import { selectCurrentUser } from '../../../../redux/authSlice';
 import { formatDate } from '../../../../utils/format';
 import { FilterSelect, ResourceList } from '../../../ResourceList';
-import { DetailRows, Modal, Tabs } from '../../../ui';
+import { Badge, DetailRows, Modal, Tabs, errorText } from '../../../ui';
 import { useSelection } from '../../DashboardContext';
 import { useModal } from '../../common';
-import { OrganizationForm, ProjectForm } from './ProjectForms';
+import { OrganizationForm, ProjectForm, useGroupOptions } from './ProjectForms';
 import { BudgetSection, MembersSection, QuotasSection, SecretsSection, ServiceAccountsSection } from './ProjectSections';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
@@ -26,7 +26,35 @@ function useProjectManager(project, members) {
     return (members || []).some((member) => member.user_id === user.id && MANAGER_ROLES.includes(member.role));
 }
 
-function ProjectDetails({ project, organizationName }) {
+/** The group of a project, and a select to move it for its managers. */
+function GroupRow({ project, canManage, groupOptions, onChanged }) {
+    const [error, setError] = useState(null);
+    const options = groupOptions(project.organization_id);
+    const name = options.find((option) => option.value === String(project.group_id || ''))?.label;
+    if (!canManage) return name || (project.group_id ? `#${project.group_id}` : 'No group');
+    const move = async (value) => {
+        setError(null);
+        try {
+            onChanged(await projects.setGroup(project.id, value ? Number(value) : null));
+        } catch (err) {
+            setError(errorText(err));
+        }
+    };
+    return (
+        <>
+            <select value={project.group_id ? String(project.group_id) : ''} onChange={(event) => move(event.target.value)} aria-label="Group">
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </select>
+            {error && <Badge tone="danger">{error}</Badge>}
+        </>
+    );
+}
+
+function ProjectDetails({ project, organizationName, groupOptions, onChanged }) {
     const [tab, setTab] = useState('usage');
     const members = useAsync(() => projects.members.list(project.id), [project.id]);
     const canManage = useProjectManager(project, members.data);
@@ -45,6 +73,7 @@ function ProjectDetails({ project, organizationName }) {
             <DetailRows
                 rows={[
                     ['Organization', organizationName],
+                    ['Group', <GroupRow key="group" project={project} canManage={canManage} groupOptions={groupOptions} onChanged={onChanged} />],
                     ['Description', project.description || '-'],
                     ['Max priority', project.max_priority ?? 'default'],
                     ['Max guest tasks', project.max_guest_tasks ?? 'default'],
@@ -67,6 +96,7 @@ const ProjectsDashboard = () => {
     const [selectedId, select] = useSelection();
     const list = useResource(resources.projects, { selectedId });
     const orgs = useAsync(() => organizations.list({ page: 1, limit: 1000 }).then((page) => page.items), []);
+    const groupOptions = useGroupOptions();
     const { modal, open, close } = useModal();
 
     const orgItems = orgs.data || [];
@@ -78,6 +108,11 @@ const ProjectsDashboard = () => {
         { label: 'Name', value: (project) => project.name },
         { label: 'Slug', value: (project) => project.slug },
         { label: 'Organization', value: (project) => orgName(project.organization_id) },
+        {
+            label: 'Group',
+            value: (project) =>
+                groupOptions(project.organization_id).find((option) => option.value === String(project.group_id || ''))?.label || '-',
+        },
         { label: 'Created', value: (project) => formatDate(project.created_at) },
     ];
 
@@ -103,7 +138,15 @@ const ProjectsDashboard = () => {
                 selectedId={selectedId}
                 onSelect={select}
                 toolbar={toolbar}
-                renderDetails={(project) => <ProjectDetails key={project.id} project={project} organizationName={orgName(project.organization_id)} />}
+                renderDetails={(project) => (
+                    <ProjectDetails
+                        key={project.id}
+                        project={project}
+                        organizationName={orgName(project.organization_id)}
+                        groupOptions={groupOptions}
+                        onChanged={list.upserted}
+                    />
+                )}
                 onCreate={noOrganization ? undefined : () => open('project')}
                 createLabel="New Project"
                 emptyText={noOrganization ? 'No organization yet.' : 'No projects yet.'}
@@ -128,6 +171,7 @@ const ProjectsDashboard = () => {
                         <ProjectForm
                             organizationOptions={orgOptions}
                             defaultOrganization={currentOrg}
+                            groupOptions={groupOptions}
                             onCreated={(project) => {
                                 close();
                                 list.refresh();

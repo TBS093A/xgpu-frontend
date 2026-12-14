@@ -1,15 +1,19 @@
-// Forms of the Projects view: organization, project, member, secret, quotas, budget.
+// Forms of the Organizations and Projects views: organization, group, project, member, secret,
+// quotas, budget.
 import React, { useState } from 'react';
 import {
     BUDGET_POLICIES,
     LIMIT_REDUCTION_POLICIES,
+    MAX_PAGE_LIMIT,
     PROJECT_ROLES,
     SECRET_KINDS,
+    groups,
     organizations,
     projects,
     secrets,
     slugify,
 } from '../../../../services';
+import { useAsync } from '../../../../hooks/useAsync';
 import { rules, validator } from '../../../../utils/validation';
 import { Field } from '../../../forms/Field';
 import { Form, useForm } from '../../../forms/Form';
@@ -52,19 +56,81 @@ export function OrganizationForm({ onCreated }) {
     );
 }
 
-export function ProjectForm({ organizationOptions, defaultOrganization, onCreated }) {
+/** Groups (streams) of every organization the user reaches: organization id -> select options. */
+export function useGroupOptions() {
+    const state = useAsync(() => groups.list({ page: 1, limit: MAX_PAGE_LIMIT }), []);
+    const items = state.data?.items || [];
+    return (organizationId) =>
+        [{ value: '', label: 'No group' }].concat(
+            items
+                .filter((group) => String(group.organization_id) === String(organizationId))
+                .map((group) => ({ value: String(group.id), label: group.name })),
+        );
+}
+
+/** A new group (a stream of work) inside an organization the user owns. */
+export function GroupForm({ organizationId, onCreated }) {
+    const form = useForm({ name: '', description: '' }, validator({ name: [rules.required] }));
+    const create = async () =>
+        onCreated(
+            await groups.create({
+                organization_id: Number(organizationId),
+                name: form.values.name.trim(),
+                description: form.values.description || '',
+            }),
+        );
+    return (
+        <Form title="NEW GROUP" onSubmit={create} submitLabel="CREATE" disabled={!form.isValid}>
+            <Field {...form.field('name')} label="NAME" placeholder="Research" />
+            <Field {...form.field('description')} label="DESCRIPTION" type="textarea" />
+        </Form>
+    );
+}
+
+/**
+ * A new project of an organization, optionally inside one of its groups. `groupOptions(orgId)`
+ * gives the group choices of an organization.
+ */
+export function ProjectForm({ organizationOptions, defaultOrganization, defaultGroup = '', groupOptions, onCreated }) {
     const form = useForm(
-        { organization_id: defaultOrganization || organizationOptions[0]?.value || '', name: '', slug: '', description: '' },
+        {
+            organization_id: defaultOrganization || organizationOptions[0]?.value || '',
+            group_id: defaultGroup ? String(defaultGroup) : '',
+            name: '',
+            slug: '',
+            description: '',
+        },
         validator({ organization_id: [rules.required], name: [rules.required], slug: [rules.required, rules.slug] }),
     );
     const fields = useSlugFromName(form);
+    const orgField = form.field('organization_id');
     const create = async () => {
-        const { organization_id: org, name, slug, description } = form.values;
-        onCreated(await projects.create(org, { name: name.trim(), slug, description: description || null }));
+        const { organization_id: org, group_id: group, name, slug, description } = form.values;
+        onCreated(
+            await projects.create(org, {
+                name: name.trim(),
+                slug,
+                description: description || null,
+                group_id: group ? Number(group) : null,
+            }),
+        );
     };
     return (
         <Form title="NEW PROJECT" onSubmit={create} submitLabel="CREATE" disabled={!form.isValid}>
-            <Field {...form.field('organization_id')} label="ORGANIZATION" type="select" options={organizationOptions} />
+            <Field
+                {...orgField}
+                onChange={(value) => form.setValues((current) => ({ ...current, organization_id: value, group_id: '' }))}
+                label="ORGANIZATION"
+                type="select"
+                options={organizationOptions}
+            />
+            <Field
+                {...form.field('group_id')}
+                label="GROUP"
+                type="select"
+                options={groupOptions(form.values.organization_id)}
+                help="The stream of work inside the organization this project belongs to."
+            />
             <Field {...fields.name} label="NAME" placeholder="Product renders" />
             <Field {...fields.slug} label="SLUG" />
             <Field {...form.field('description')} label="DESCRIPTION" type="textarea" />

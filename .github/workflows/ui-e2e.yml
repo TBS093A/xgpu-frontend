@@ -67,7 +67,7 @@ jobs:
           fi
           echo "tests: ${ref:-this commit}" | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "ref=$ref"; echo "release=${release#v}"; } >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: TBS093A/xgpu-frontend
           ref: ${{ steps.tests.outputs.ref }}
@@ -103,7 +103,7 @@ jobs:
             echo "XGPU_FRONTEND_IMAGE=$FRONTEND_IMAGE"
             echo "XGPU_BACKEND_IMAGE=$BACKEND_IMAGE"
           } >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm

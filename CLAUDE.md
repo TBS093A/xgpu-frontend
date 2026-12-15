@@ -41,7 +41,10 @@ cd e2e && npm ci && npx playwright install chromium && npx playwright test
 - `pre-merge` is the gate. It runs CI policy (SHA-pinned actions), gitleaks, Semgrep, Trivy, an
   image build with an nginx smoke test, and the UI tests (on PRs only with the `e2e` label). The
   backend's `post-merge` also runs these UI tests against each backend candidate.
-- `ci-gate.py` and `build-pr-comment.py` are shared with xgpu-backend. Keep them identical, and
-  change them there first.
+- `ci-gate.py`, `build-pr-comment.py` and `ci-shared.py` come from
+  [TBS093A/xgpu-ci](https://github.com/TBS093A/xgpu-ci), pinned in `.github/ci-shared.lock`.
+  Never edit them here: the `shared-ci` check fails on that. Change them in xgpu-ci, then run
+  `python3 ci-shared.py update <commit>`. This repository's rows of the PR comment table are in
+  `.github/ci-gates.json`.
 - The PR description says what changed and why it was done this way. Add a screenshot for visual
   changes. `/review` runs the `reviewer` subagent on the diff.

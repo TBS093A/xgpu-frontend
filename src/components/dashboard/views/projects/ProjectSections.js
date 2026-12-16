@@ -7,7 +7,7 @@ import { AsyncTable } from '../../../DataTable';
 import { AsyncContent, Badge, DetailRows, Meter, Message, Modal, SecretReveal, confirmed, errorText } from '../../../ui';
 import { TokenForm } from '../../TokenForm';
 import { useModal } from '../../common';
-import { BudgetForm, MemberForm, QuotaForm, RotateSecretForm, SecretForm } from './ProjectForms';
+import { BudgetForm, MemberForm, QuotaForm, RotateSecretForm, SecretForm, quotaConfigured } from './ProjectForms';
 
 const QUOTA_ROWS = [
     ['gpus', 'GPUs', (value) => value],
@@ -27,27 +27,35 @@ export function QuotasSection({ project, canManage }) {
                 <>
                     <div className="quota-list">
                         {QUOTA_ROWS.map(([key, label, format]) => {
-                            const used = Number(data.used?.[key] || 0) + Number(data.reserved?.[key] || 0);
-                            const limit = Number(data.limit?.[key] || 0);
+                            // used: what running work holds now; reserved: admitted jobs still waiting to start
+                            const used = Number(data.used?.[key] || 0);
+                            const reserved = Number(data.reserved?.[key] || 0);
+                            const limit = data.limit?.[key];
+                            const unlimited = limit == null;
+                            // the backend says what counts against the limit: limit - available
+                            const counted = unlimited ? 0 : Number(limit) - Number(data.available?.[key] ?? limit);
                             return (
                                 <div key={key} className="quota-item">
                                     <div className="quota-item__head">
                                         <span>{label}</span>
                                         <span>
-                                            <strong>{format(used)}</strong> / {format(limit)}
+                                            <strong>{format(used)}</strong> / {unlimited ? 'no limit' : format(limit)}
                                         </span>
                                     </div>
-                                    <Meter value={used} max={limit} label={`${label} used`} />
+                                    {!unlimited && <Meter value={counted} max={Number(limit)} label={`${label} used`} />}
+                                    {reserved > 0 && <span className="xg-help">+{format(reserved)} reserved by jobs waiting to start</span>}
                                 </div>
                             );
                         })}
                     </div>
                     <p className="xg-help">
-                        Guaranteed GPUs: {data.guaranteed_min_gpus} · when a limit is lowered: {data.limit_reduction_policy}
+                        {quotaConfigured(data)
+                            ? `Guaranteed GPUs: ${data.guaranteed_min_gpus} · when a limit is lowered: ${data.limit_reduction_policy}`
+                            : 'No quota is set for this project, so its jobs have no limits.'}
                     </p>
                     {canManage && (
                         <>
-                            <h4>Change limits</h4>
+                            <h4>{quotaConfigured(data) ? 'Change limits' : 'Set limits'}</h4>
                             <QuotaForm key={JSON.stringify(data.limit)} projectId={project.id} quota={data} onSaved={quota.setData} />
                         </>
                     )}

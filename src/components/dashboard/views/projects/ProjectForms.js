@@ -196,8 +196,12 @@ const QUOTA_FIELDS = [
     ['max_gpu_hours', 'GPU HOURS', 'gpu_hours'],
 ];
 
+/** False for a project whose admin never set a quota: the API returns null limits ("no limit"). */
+export const quotaConfigured = (quota) => QUOTA_FIELDS.some(([, , key]) => quota.limit?.[key] != null);
+
 export function QuotaForm({ projectId, quota, onSaved }) {
     const initial = Object.fromEntries(QUOTA_FIELDS.map(([field, , key]) => [field, String(quota.limit?.[key] ?? '')]));
+    const configured = quotaConfigured(quota);
     const form = useForm(
         { ...initial, guaranteed_min_gpus: String(quota.guaranteed_min_gpus ?? 0), limit_reduction_policy: quota.limit_reduction_policy },
         validator(Object.fromEntries(QUOTA_FIELDS.map(([field]) => [field, [rules.required, rules.min(0)]]))),
@@ -206,7 +210,12 @@ export function QuotaForm({ projectId, quota, onSaved }) {
         const { limit_reduction_policy: policy, ...numbers } = form.values;
         onSaved(
             await projects.setQuotas(projectId, {
-                ...Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, Number(value)])),
+                // an empty field is left out (the backend keeps its value), never sent as 0
+                ...Object.fromEntries(
+                    Object.entries(numbers)
+                        .filter(([, value]) => value !== '' && value != null)
+                        .map(([key, value]) => [key, Number(value)]),
+                ),
                 limit_reduction_policy: policy,
             }),
         );
@@ -214,6 +223,12 @@ export function QuotaForm({ projectId, quota, onSaved }) {
     };
     return (
         <Form onSubmit={save} submitLabel="SAVE QUOTAS" disabled={!form.isValid} className="inline-form">
+            {!configured && (
+                <p className="xg-help">
+                    Saving sets all five limits at once: a quota has no &quot;no limit&quot; for a single resource, so fill in
+                    each one.
+                </p>
+            )}
             <div className="form-row">
                 {QUOTA_FIELDS.map(([field, label]) => (
                     <Field key={field} {...form.field(field)} label={label} type="number" min={0} />

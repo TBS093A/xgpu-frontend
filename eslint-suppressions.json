@@ -1,0 +1,135 @@
+{
+  "src/components/ResourceList.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/PluginPage.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/ProjectScope.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/widgets/PluginFrame.js": {
+    "complexity": {
+      "count": 4
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/widgets/SealedForm.js": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "src/components/dashboard/plugins/widgets/actions.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/widgets/framePolicy.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/plugins/widgets/operations.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/GpuLivePanel.js": {
+    "complexity": {
+      "count": 5
+    }
+  },
+  "src/components/dashboard/views/GroupsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/HostTelemetryModal.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/PoolsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/ServersView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/experiments/ExperimentsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/jobs/JobDetails.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/organizations/OrganizationsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/plugins/PluginsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/plugins/SchemaOperationForm.js": {
+    "complexity": {
+      "count": 4
+    }
+  },
+  "src/components/dashboard/views/projects/ProjectsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/serving/ServingView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/sweeps/SweepForm.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/views/sweeps/SweepsView.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/forms/Field.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/forms/Form.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/forms/SchemaForm.js": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "src/services/jobEvents.js": {
+    "complexity": {
+      "count": 2
+    }
+  }
+}

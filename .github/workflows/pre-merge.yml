@@ -1,13 +1,15 @@
 # PRE-MERGE gate, same model as trading.ai.frontend/.github/workflows/pre-merge.yml:
 #
-#   secret scan (gitleaks) | SAST (Semgrep) | SCA deps (Trivy fs on package-lock.json)
+#   secret scan (gitleaks) | lint (ESLint size/complexity) | SAST (Semgrep)
+#   | SCA deps (Trivy fs on package-lock.json)
 #   | image build (npm ci + gatsby build inside) + smoke test (nginx) + scan (Trivy image)
 #     -> UI tests (ui-e2e.yml): Playwright on that image with the latest backend release - on PRs
 #        only with the "e2e" label, always in post-merge (release qualification)
 #   -> "pre-merge gate" job: merges the verdicts (ci-gate.py), writes the table to the run summary
 #      and to a sticky PR comment, fails if any gate failed.
 #
-# No lint/unit-test gate yet: the repo has no ESLint config. The production gatsby build (SSR of
+# Lint checks only the size and complexity of functions and files (eslint.config.mjs), against the
+# baseline in eslint-suppressions.json. No unit-test gate yet: the production gatsby build (SSR of
 # every page) and the UI scenarios are the correctness checks.
 #
 # Runs once per PR to develop (pull_request only: a push to a PR branch no longer runs it twice),
@@ -92,6 +94,28 @@ jobs:
           path: |
             gate-results.json
             semgrep-report.json
+          if-no-files-found: ignore
+
+  lint:
+    name: lint (ESLint size and complexity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - name: eslint (eslint.config.mjs, baseline eslint-suppressions.json)
+        run: |
+          set -uo pipefail
+          rc=0
+          npm run --silent lint || rc=$?
+          python3 ci-gate.py result lint "$rc" "ESLint complexity, max-statements, max-depth, max-lines (baseline: eslint-suppressions.json)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: gate-lint
+          path: gate-results.json
           if-no-files-found: ignore
 
   sca-fs:
@@ -195,7 +219,7 @@ jobs:
 
   gate:
     name: pre-merge gate
-    needs: [secrets, semgrep, sca-fs, image, ui-e2e]
+    needs: [secrets, lint, semgrep, sca-fs, image, ui-e2e]
     # !cancelled(): a run superseded by a newer one (e.g. the "labeled" event) reports nothing
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

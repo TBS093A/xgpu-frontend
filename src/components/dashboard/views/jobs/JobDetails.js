@@ -11,7 +11,7 @@ const describeSpec = (spec) =>
         .map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`)
         .join(', ');
 
-const ACTIVE_ATTEMPT = ['ASSIGNED', 'RUNNING'];
+const ACTIVE_ATTEMPT = ['ASSIGNED', 'RUNNING', 'CHECKPOINT_REQUESTED'];
 
 /** The full log of a task's latest finished attempt: asks for a presigned link, then offers it. */
 function FullLog({ jobId, task }) {
@@ -266,6 +266,12 @@ export function JobDetails({ jobId, onCancel, onChange }) {
                 rows={[
                     ['Workload', job.workload_type],
                     ['Status', <StatusText status={job.status} />],
+                    [
+                        'Pending reason',
+                        job.pending_reason
+                            ? `${job.pending_reason}${job.pending_detail ? ` — ${job.pending_detail}` : ''}`
+                            : undefined,
+                    ],
                     ['Executed on', <ExecutorLinks executors={job.executors} />],
                     ['Progress', <ProgressBar value={job.progress} />],
                     ['Updates', CONNECTION_LABELS[connection]],

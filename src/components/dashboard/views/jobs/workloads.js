@@ -30,17 +30,18 @@ export function useChoices(workloads) {
     const [choices, setChoices] = useState({});
     useEffect(() => {
         const used = new Set((workloads || []).flatMap(schemaProperties));
-        Object.entries(CHOICE_SOURCES)
-            .filter(([param]) => used.has(param))
-            .forEach(([param, { service, label, usable = () => true }]) =>
-                service
-                    .list({ page: 1, limit: MAX_PAGE_LIMIT })
-                    .then((page) =>
-                        page.items.filter(usable).map((item) => ({ value: String(item.id), label: label(item) })),
-                    )
-                    .catch(() => [])
-                    .then((options) => setChoices((current) => ({ ...current, [param]: options }))),
-            );
+        const sources = Object.entries(CHOICE_SOURCES).filter(([param]) => used.has(param));
+        // A select with no options until they load, never a number input that turns into a select.
+        setChoices((current) => ({ ...Object.fromEntries(sources.map(([param]) => [param, []])), ...current }));
+        sources.forEach(([param, { service, label, usable = () => true }]) =>
+            service
+                .list({ page: 1, limit: MAX_PAGE_LIMIT })
+                .then((page) =>
+                    page.items.filter(usable).map((item) => ({ value: String(item.id), label: label(item) })),
+                )
+                .catch(() => [])
+                .then((options) => setChoices((current) => ({ ...current, [param]: options }))),
+        );
     }, [workloads]);
     return choices;
 }

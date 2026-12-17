@@ -3,3 +3,7 @@ node_modules/
 public/
 e2e/test-results/
 e2e/report/
+gate-results.json
+api-contract.json
+__pycache__/
+.claude/settings.local.json

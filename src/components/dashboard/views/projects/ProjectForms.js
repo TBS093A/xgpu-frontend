@@ -204,18 +204,17 @@ export function QuotaForm({ projectId, quota, onSaved }) {
     const configured = quotaConfigured(quota);
     const form = useForm(
         { ...initial, guaranteed_min_gpus: String(quota.guaranteed_min_gpus ?? 0), limit_reduction_policy: quota.limit_reduction_policy },
-        validator(Object.fromEntries(QUOTA_FIELDS.map(([field]) => [field, [rules.required, rules.min(0)]]))),
+        validator(Object.fromEntries(QUOTA_FIELDS.map(([field]) => [field, [rules.min(0)]]))),
     );
+    const empty = (value) => value === '' || value == null;
     const save = async () => {
-        const { limit_reduction_policy: policy, ...numbers } = form.values;
+        const { limit_reduction_policy: policy, guaranteed_min_gpus: guaranteed, ...limits } = form.values;
         onSaved(
             await projects.setQuotas(projectId, {
-                // an empty field is left out (the backend keeps its value), never sent as 0
-                ...Object.fromEntries(
-                    Object.entries(numbers)
-                        .filter(([, value]) => value !== '' && value != null)
-                        .map(([key, value]) => [key, Number(value)]),
-                ),
+                // an empty limit is sent as null: no limit for that resource
+                ...Object.fromEntries(Object.entries(limits).map(([key, value]) => [key, empty(value) ? null : Number(value)])),
+                // an empty guarantee is left out (the backend keeps its value), never sent as 0
+                ...(empty(guaranteed) ? {} : { guaranteed_min_gpus: Number(guaranteed) }),
                 limit_reduction_policy: policy,
             }),
         );
@@ -223,12 +222,10 @@ export function QuotaForm({ projectId, quota, onSaved }) {
     };
     return (
         <Form onSubmit={save} submitLabel="SAVE QUOTAS" disabled={!form.isValid} className="inline-form">
-            {!configured && (
-                <p className="xg-help">
-                    Saving sets all five limits at once: a quota has no &quot;no limit&quot; for a single resource, so fill in
-                    each one.
-                </p>
-            )}
+            <p className="xg-help">
+                Leave a field empty for no limit on that resource.
+                {!configured && ' Only the limits you fill in apply.'}
+            </p>
             <div className="form-row">
                 {QUOTA_FIELDS.map(([field, label]) => (
                     <Field key={field} {...form.field(field)} label={label} type="number" min={0} />

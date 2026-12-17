@@ -26,20 +26,25 @@ test('an organization, a project with a write-only secret', async ({ page, backe
     const details = page.locator('.element-details');
     await expect(details).toContainText('product-renders');
     await expect(details).toContainText(name);
-    // a new project has no quota: no limits, no meters, until the owner sets all five
+    // a new project has no quota: no limits, no meters; only the limits filled in apply
     const quotas = details.locator('.quota-item');
     await expect(quotas).toHaveCount(5);
     await expect(quotas.filter({ hasText: 'no limit' })).toHaveCount(5);
     await expect(details.getByRole('meter')).toHaveCount(0);
-    await expect(details).toContainText('Saving sets all five limits at once');
-    const limits = { max_gpus: '4', max_cpu_cores: '32', max_ram_mb: '8192', max_concurrent_jobs: '3', max_gpu_hours: '100' };
-    for (const [field, value] of Object.entries(limits)) await details.locator(`#field-${field}`).fill(value);
+    await expect(details).toContainText('Leave a field empty for no limit');
+    await details.locator('#field-max_gpus').fill('4');
+    await details.locator('#field-max_ram_mb').fill('8192');
     await submitIn(details);
-    await expect(quotas.filter({ hasText: 'no limit' })).toHaveCount(0);
+    await expect(quotas.filter({ hasText: 'no limit' })).toHaveCount(3);
     await expect(quotas.filter({ hasText: 'GPUs' })).toContainText('0 / 4');
     await expect(quotas.filter({ hasText: 'RAM' })).toContainText('0 GB / 8 GB');
-    await expect(details.getByRole('meter')).toHaveCount(5);
+    await expect(details.getByRole('meter')).toHaveCount(2);
     await expect(details.locator('#field-max_gpus')).toHaveValue('4');
+    // emptying a field lifts that limit again
+    await details.locator('#field-max_gpus').fill('');
+    await submitIn(details);
+    await expect(quotas.filter({ hasText: 'no limit' })).toHaveCount(4);
+    await expect(details.getByRole('meter')).toHaveCount(1);
 
     // a secret: stored, listed by name and version, its value never shown
     await details.getByRole('tab', { name: 'Secrets' }).click();

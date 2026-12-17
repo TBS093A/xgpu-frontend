@@ -23,6 +23,15 @@ export const aiModels = {
         return model;
     },
 
+    /** Search models live on Hugging Face Hub (optional X-HF-Token header for private repos). */
+    searchHuggingFace: ({ q = '', task = '', limit = 12, hfToken = '' } = {}) =>
+        client
+            .get('/ai/models/huggingface/search', {
+                params: { q, ...(task ? { task } : {}), limit },
+                ...(hfToken ? { headers: { 'X-HF-Token': hfToken } } : {}),
+            })
+            .then(data),
+
     /** Pull a Hugging Face Hub repository directly into object storage as a new AI model. */
     pullHuggingFace: (payload) => client.post('/ai/models/pull-huggingface', payload).then(data),
 

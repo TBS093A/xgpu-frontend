@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { aiModels } from '../../../services';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
@@ -8,7 +8,7 @@ import { Field } from '../../forms/Field';
 import { Form, useForm } from '../../forms/Form';
 import { ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
-import { DetailRows, Modal, StatusText } from '../../ui';
+import { Badge, DetailRows, Message, Modal, Spinner, StatusText, Tabs, errorText } from '../../ui';
 import { useSelection } from '../DashboardContext';
 import {
     RenameForm,
@@ -22,6 +22,22 @@ import {
 
 const ACTIVE_PULL_STATUSES = new Set(['PENDING', 'RUNNING']);
 
+const HF_TASK_OPTIONS = [
+    { value: '', label: 'All tasks' },
+    { value: 'text-generation', label: 'Text generation (LLM)' },
+    { value: 'feature-extraction', label: 'Embeddings' },
+    { value: 'text-to-image', label: 'Image generation (Diffusers)' },
+    { value: 'automatic-speech-recognition', label: 'Speech recognition (Whisper)' },
+    { value: 'image-to-text', label: 'Image to text (Caption / OCR)' },
+    { value: 'image-classification', label: 'Image classification' },
+    { value: 'text-classification', label: 'Text classification' },
+];
+
+const NEW_MODEL_TABS = [
+    { id: 'upload', label: 'Upload Files' },
+    { id: 'huggingface', label: 'Pull from Hugging Face' },
+];
+
 function formatBytes(bytes) {
     if (!bytes) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -32,6 +48,13 @@ function formatBytes(bytes) {
         index += 1;
     }
     return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+}
+
+function formatCompactCount(count) {
+    if (!count) return '0';
+    if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+    if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k`;
+    return String(count);
 }
 
 function splitPatterns(raw) {
@@ -61,69 +84,274 @@ function CreateAiModelForm({ onCreated }) {
     );
 }
 
-function PullHuggingFaceForm({ onPulled }) {
-    const form = useForm(
-        {
-            repo_id: '',
-            name: '',
-            revision: 'main',
-            allow_patterns: '',
-            ignore_patterns: '',
-            hf_token: '',
-            is_public: false,
-        },
-        validator({ repo_id: [rules.required] }),
-    );
+function PullHuggingFacePanel({ onPulled }) {
+    const [query, setQuery] = useState('');
+    const [task, setTask] = useState('');
+    const [results, setResults] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [searchError, setSearchError] = useState(null);
+    const [selected, setSelected] = useState(null);
+    const [showAdvanced, setShowAdvanced] = useState(false);
+    const [name, setName] = useState('');
+    const [revision, setRevision] = useState('main');
+    const [allowPatterns, setAllowPatterns] = useState('');
+    const [ignorePatterns, setIgnorePatterns] = useState('');
+    const [hfToken, setHfToken] = useState('');
+    const [isPublic, setIsPublic] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState(null);
+    const requestSeq = useRef(0);
 
-    const submit = async () => {
-        const { repo_id, name, revision, allow_patterns, ignore_patterns, hf_token, is_public } = form.values;
-        const payload = {
-            repo_id: repo_id.trim(),
-            revision: revision.trim() || 'main',
-            is_public,
-            background: true,
-        };
-        if (name.trim()) payload.name = name.trim();
-        const allow = splitPatterns(allow_patterns);
-        const ignore = splitPatterns(ignore_patterns);
-        if (allow.length) payload.allow_patterns = allow;
-        if (ignore.length) payload.ignore_patterns = ignore;
-        if (hf_token.trim()) payload.hf_token = hf_token.trim();
+    const runSearch = useCallback(async (q, selectedTask, token) => {
+        const seq = ++requestSeq.current;
+        setLoading(true);
+        setSearchError(null);
+        try {
+            const response = await aiModels.searchHuggingFace({
+                q: q.trim(),
+                task: selectedTask,
+                limit: 15,
+                hfToken: token.trim(),
+            });
+            if (seq !== requestSeq.current) return;
+            setResults(Array.isArray(response?.items) ? response.items : []);
+        } catch (err) {
+            if (seq !== requestSeq.current) return;
+            setSearchError(errorText(err));
+        } finally {
+            if (seq === requestSeq.current) setLoading(false);
+        }
+    }, []);
 
-        const result = await aiModels.pullHuggingFace(payload);
-        onPulled(result);
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            runSearch(query, task, hfToken);
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [query, task, hfToken, runSearch]);
+
+    const chooseModel = (item) => {
+        setSelected(item);
+        setSubmitError(null);
+        if (item.gated) setShowAdvanced(true);
+    };
+
+    const trimmedQuery = query.trim();
+    const looksLikeRepoId = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmedQuery);
+    const activeRepoId = selected?.repo_id || (looksLikeRepoId ? trimmedQuery : '');
+
+    const startPull = async (event) => {
+        event.preventDefault();
+        if (!activeRepoId) return;
+        setSubmitting(true);
+        setSubmitError(null);
+        try {
+            const payload = {
+                repo_id: activeRepoId,
+                revision: revision.trim() || 'main',
+                is_public: isPublic,
+                background: true,
+            };
+            if (name.trim()) payload.name = name.trim();
+            const allow = splitPatterns(allowPatterns);
+            const ignore = splitPatterns(ignorePatterns);
+            if (allow.length) payload.allow_patterns = allow;
+            if (ignore.length) payload.ignore_patterns = ignore;
+            if (hfToken.trim()) payload.hf_token = hfToken.trim();
+
+            const result = await aiModels.pullHuggingFace(payload);
+            onPulled(result);
+        } catch (err) {
+            setSubmitError(errorText(err));
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     return (
-        <Form title="PULL FROM HUGGING FACE" onSubmit={submit} submitLabel="START PULL" disabled={!form.isValid}>
+        <form className="form" onSubmit={startPull}>
+            <h2>PULL FROM HUGGING FACE HUB</h2>
+
+            <div className="hf-search-bar">
+                <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search Hugging Face models (e.g. Qwen2.5-0.5B, whisper, sdxl)..."
+                    aria-label="Search Hugging Face models"
+                />
+                <select
+                    value={task}
+                    onChange={(event) => setTask(event.target.value)}
+                    aria-label="Filter by task"
+                >
+                    {HF_TASK_OPTIONS.map((opt) => (
+                        <option key={opt.value || 'all'} value={opt.value}>
+                            {opt.label}
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    className="refresh-button"
+                    onClick={() => runSearch(query, task, hfToken)}
+                    disabled={loading}
+                >
+                    {loading ? <Spinner label="Searching" /> : <i className="fas fa-magnifying-glass" aria-hidden="true" />}
+                    Search
+                </button>
+            </div>
+
+            {searchError && <Message>{searchError}</Message>}
+
+            <div className="hf-results" role="listbox" aria-label="Hugging Face search results">
+                {loading && results.length === 0 ? (
+                    <p>Searching Hugging Face Hub...</p>
+                ) : results.length === 0 ? (
+                    <p className="no-data">
+                        No models found on Hugging Face Hub.
+                        {looksLikeRepoId ? ` You can still pull "${trimmedQuery}" directly below.` : ''}
+                    </p>
+                ) : (
+                    results.map((item) => {
+                        const isSelected = selected?.repo_id === item.repo_id;
+                        return (
+                            <button
+                                key={item.repo_id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`hf-model-card${isSelected ? ' is-selected' : ''}`}
+                                onClick={() => chooseModel(item)}
+                            >
+                                <div className="hf-model-card__head">
+                                    <span className="hf-model-card__id">{item.repo_id}</span>
+                                    <div>
+                                        {item.pipeline_tag && <Badge tone="info">{item.pipeline_tag}</Badge>}{' '}
+                                        {item.gated && <Badge tone="warning">Gated</Badge>}{' '}
+                                        {item.private && <Badge tone="neutral">Private</Badge>}
+                                    </div>
+                                </div>
+                                <div className="hf-model-card__meta">
+                                    <span>
+                                        <i className="fas fa-download" aria-hidden="true" /> {formatCompactCount(item.downloads)}
+                                    </span>
+                                    <span>
+                                        <i className="fas fa-heart" aria-hidden="true" /> {formatCompactCount(item.likes)}
+                                    </span>
+                                    {item.library_name && <span>{item.library_name}</span>}
+                                </div>
+                            </button>
+                        );
+                    })
+                )}
+            </div>
+
+            {activeRepoId && (
+                <div className="hf-selected-summary">
+                    <span>
+                        Selected: <strong>{activeRepoId}</strong>
+                        {selected?.gated && ' (requires HF access token)'}
+                    </span>
+                    <a
+                        href={`https://huggingface.co/${activeRepoId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        View on HF <i className="fas fa-arrow-up-right-from-square" aria-hidden="true" />
+                    </a>
+                </div>
+            )}
+
+            <div className="hf-advanced-toggle">
+                <button
+                    type="button"
+                    className="update-button"
+                    onClick={() => setShowAdvanced((open) => !open)}
+                >
+                    <i className={`fas ${showAdvanced ? 'fa-chevron-up' : 'fa-sliders'}`} aria-hidden="true" />{' '}
+                    {showAdvanced ? 'Hide options' : 'Options (name, revision, patterns, HF token)'}
+                </button>
+            </div>
+
+            {showAdvanced && (
+                <>
+                    <Field
+                        name="hf_name"
+                        label="DISPLAY NAME (OPTIONAL)"
+                        value={name}
+                        onChange={setName}
+                        placeholder={activeRepoId || 'Defaults to repository ID'}
+                    />
+                    <Field
+                        name="hf_revision"
+                        label="REVISION"
+                        value={revision}
+                        onChange={setRevision}
+                        placeholder="main"
+                    />
+                    <Field
+                        name="hf_allow"
+                        label="ALLOW PATTERNS (OPTIONAL)"
+                        value={allowPatterns}
+                        onChange={setAllowPatterns}
+                        placeholder="*.safetensors, *.json, tokenizer*"
+                        help="Comma-separated globs. Leave blank to auto-pull PyTorch/safetensors weights."
+                    />
+                    <Field
+                        name="hf_ignore"
+                        label="IGNORE PATTERNS (OPTIONAL)"
+                        value={ignorePatterns}
+                        onChange={setIgnorePatterns}
+                        placeholder="*.bin, *.onnx"
+                    />
+                    <Field
+                        name="hf_token"
+                        type="password"
+                        label="HF ACCESS TOKEN (OPTIONAL)"
+                        value={hfToken}
+                        onChange={setHfToken}
+                        placeholder="hf_..."
+                        help="Required for gated/private models. Never stored or logged."
+                    />
+                </>
+            )}
+
             <Field
-                {...form.field('repo_id')}
-                label="REPOSITORY ID"
-                placeholder="Qwen/Qwen2.5-0.5B-Instruct"
-                hint="Model repo on huggingface.co (owner/model). Files stream directly into xGPU storage."
+                name="hf_public"
+                type="checkbox"
+                label="Public (every user can see and use it)"
+                value={isPublic}
+                onChange={setIsPublic}
             />
-            <Field {...form.field('name')} label="DISPLAY NAME (OPTIONAL)" placeholder="Defaults to repository ID" />
-            <Field {...form.field('revision')} label="REVISION" placeholder="main" />
-            <Field
-                {...form.field('allow_patterns')}
-                label="ALLOW PATTERNS (OPTIONAL)"
-                placeholder="*.safetensors, *.json, tokenizer*"
-                hint="Comma-separated globs. Leave blank to pull PyTorch/safetensors files automatically."
-            />
-            <Field
-                {...form.field('ignore_patterns')}
-                label="IGNORE PATTERNS (OPTIONAL)"
-                placeholder="*.bin, *.onnx"
-            />
-            <Field
-                {...form.field('hf_token')}
-                type="password"
-                label="HF ACCESS TOKEN (OPTIONAL)"
-                placeholder="hf_..."
-                hint="Only needed for gated or private repos. Never stored or logged."
-            />
-            <Field {...form.field('is_public')} type="checkbox" label="Public (every user can see and use it)" />
-        </Form>
+
+            {submitError && <Message>{submitError}</Message>}
+
+            <button
+                type="submit"
+                className="submit-button"
+                disabled={!activeRepoId || submitting}
+            >
+                {submitting ? 'STARTING PULL...' : activeRepoId ? `PULL ${activeRepoId}` : 'SELECT A MODEL TO PULL'}
+            </button>
+        </form>
+    );
+}
+
+function NewAiModelModal({ initialTab = 'upload', onCreated, onPulled }) {
+    const [tab, setTab] = useState(initialTab);
+
+    return (
+        <div>
+            <div className="hf-modal-tabs">
+                <Tabs tabs={NEW_MODEL_TABS} active={tab} onChange={setTab} label="Add AI Model Source" />
+            </div>
+            {tab === 'upload' ? (
+                <CreateAiModelForm onCreated={onCreated} />
+            ) : (
+                <PullHuggingFacePanel onPulled={onPulled} />
+            )}
+        </div>
     );
 }
 
@@ -269,6 +497,12 @@ const AIModelsDashboard = () => {
         </button>
     );
 
+    const finishModelAdd = (model) => {
+        close();
+        list.refresh();
+        select(model.id);
+    };
+
     return (
         <>
             <ResourceList
@@ -287,22 +521,11 @@ const AIModelsDashboard = () => {
             />
             {modal && (
                 <Modal onClose={close}>
-                    {modal.type === 'create' && (
-                        <CreateAiModelForm
-                            onCreated={(model) => {
-                                close();
-                                list.refresh();
-                                select(model.id);
-                            }}
-                        />
-                    )}
-                    {modal.type === 'pull-hf' && (
-                        <PullHuggingFaceForm
-                            onPulled={({ model }) => {
-                                close();
-                                list.refresh();
-                                select(model.id);
-                            }}
+                    {(modal.type === 'create' || modal.type === 'pull-hf') && (
+                        <NewAiModelModal
+                            initialTab={modal.type === 'pull-hf' ? 'huggingface' : 'upload'}
+                            onCreated={finishModelAdd}
+                            onPulled={({ model }) => finishModelAdd(model)}
                         />
                     )}
                     {modal.type === 'rename' && (

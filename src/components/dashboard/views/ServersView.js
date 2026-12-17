@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { API_PREFIX, SERVER_TYPES, WORKER_TYPES, servers } from '../../../services';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
-import { formatAgo, formatDate, formatGpu, formatPercent, formatReputation } from '../../../utils/format';
+import { formatAgo, formatDate, formatGpu, formatPercent, formatReputation, shortId } from '../../../utils/format';
 import { rules, validator } from '../../../utils/validation';
 import { Field } from '../../forms/Field';
 import { Form, useForm } from '../../forms/Form';
@@ -123,6 +123,58 @@ function formatAgent(server) {
     return server.agent_runner ? `${shown} (${server.agent_runner})` : shown;
 }
 
+/** Displays recent rejected verification attempts and their exact reasons for a GPU node. */
+function VerificationRejectionsPanel({ server, onOpenJob }) {
+    const [records, setRecords] = useState(null);
+    const [error, setError] = useState(null);
+    const failedCount = server.checks_failed || 0;
+
+    useEffect(() => {
+        if (!failedCount) {
+            setRecords([]);
+            return undefined;
+        }
+        let cancelled = false;
+        servers
+            .verifications(server.id, { rejectedOnly: true, limit: 10 })
+            .then((rows) => {
+                if (!cancelled) {
+                    setRecords(Array.isArray(rows) ? rows : []);
+                    setError(null);
+                }
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err?.message || 'Could not load rejection reasons.');
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [server.id, failedCount]);
+
+    if (!failedCount) return null;
+    return (
+        <div className="settings-section" data-testid="server-verifications">
+            <h4>Rejected Verifications ({failedCount})</h4>
+            {error && <p className="error-message">{error}</p>}
+            {!error && records === null && <p>Loading rejection reasons...</p>}
+            {!error && records && records.length === 0 && <p>No rejected attempts recorded.</p>}
+            {!error && records && records.length > 0 && (
+                <ul className="verification-rejections-list">
+                    {records.map((rec) => (
+                        <li key={rec.attempt_id}>
+                            <button type="button" className="xg-btn xg-btn--ghost" onClick={() => onOpenJob(rec.job_id)}>
+                                {shortId(rec.job_id)}
+                            </button>{' '}
+                            <span>({rec.workload_type})</span> — <span>{rec.error || 'Rejected by checker'}</span>{' '}
+                            {rec.finished_at && <small>({formatAgo(rec.finished_at)})</small>}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
+
 const ServersDashboard = () => {
     const [selectedId, select] = useSelection();
     const { open: openTab } = useDashboard();
@@ -192,6 +244,7 @@ const ServersDashboard = () => {
                     ]}
                 />
                 <GpuLivePanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
+                <VerificationRejectionsPanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
             </>
         );
     };

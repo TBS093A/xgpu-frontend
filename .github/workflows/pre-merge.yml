@@ -55,6 +55,11 @@ jobs:
         with: { persist-credentials: false }
       - name: verify SHA-pinned actions, permissions and PR isolation (SEC02)
         run: python3 ci-gate.py ci-policy .github/workflows
+      - name: shared CI scripts equal TBS093A/xgpu-ci at the pinned commit (.github/ci-shared.lock)
+        run: |
+          rc=0; detail=$(python3 ci-shared.py verify) || rc=$?
+          echo "$detail"
+          python3 ci-gate.py result shared-ci "$rc" "$detail"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: gate-ci-policy, path: gate-results.json, if-no-files-found: ignore }
@@ -263,7 +268,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with: { persist-credentials: false, sparse-checkout: build-pr-comment.py, sparse-checkout-cone-mode: false }
+        with: { persist-credentials: false, sparse-checkout: "build-pr-comment.py\n.github/ci-gates.json", sparse-checkout-cone-mode: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with: { pattern: gate-*, path: gates }
       - name: Merge verdicts and render the table

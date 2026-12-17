@@ -36,7 +36,8 @@ services:
 
   backend:
     # CI (ui-e2e.yml) sets XGPU_BACKEND_IMAGE: the backend candidate or the latest release
-    image: ${XGPU_BACKEND_IMAGE:-ghcr.io/tbs093a/xgpu-backend:${XGPU_BACKEND_TAG:-0.13.0}}
+    # local default: the first release with null quota limits for projects without a quota (#118)
+    image: ${XGPU_BACKEND_IMAGE:-ghcr.io/tbs093a/xgpu-backend:${XGPU_BACKEND_TAG:-0.59.0}}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

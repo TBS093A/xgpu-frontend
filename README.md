@@ -62,7 +62,7 @@ Releases publish the image post-merge tested, not a rebuild.
 
 ```shell
 docker build -t xgpu-frontend:e2e .
-docker compose -f e2e/compose.yml up -d        # XGPU_BACKEND_TAG picks the backend release
+docker compose -f e2e/compose.yml up -d --wait # XGPU_BACKEND_TAG picks the backend release
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 docker compose -f e2e/compose.yml down -v
 ```

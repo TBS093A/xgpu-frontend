@@ -1,7 +1,7 @@
 # The stack the UI tests run against: the frontend image under test, the released backend
 # (ghcr.io) and its PostgreSQL, Redis and MinIO. Test-only secrets; nothing here is persisted.
 #
-#   XGPU_FRONTEND_IMAGE=xgpu-frontend:local docker compose -f e2e/compose.yml -p xgpu-e2e up -d
+#   XGPU_FRONTEND_IMAGE=xgpu-frontend:local docker compose -f e2e/compose.yml -p xgpu-e2e up -d --wait
 #
 # The browser (on the host) reaches the UI on 58080 and MinIO on 59000 (presigned URLs).
 name: xgpu-e2e
@@ -57,10 +57,22 @@ services:
       XGPU_SUPER_ADMIN_USERNAME: admin
       XGPU_SUPER_ADMIN_PASSWORD: e2e-admin
       XGPU_SUPER_ADMIN_EMAIL: admin@example.com
+    # Healthy once startup (migrations, super admin) is done and uvicorn answers on 9090, so
+    # `up --wait` and the frontend do not start before the API can answer the first test.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9090/health/startup', timeout=2)"
+      interval: 2s
+      timeout: 3s
+      retries: 60
 
   frontend:
     image: ${XGPU_FRONTEND_IMAGE:-xgpu-frontend:e2e}
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_healthy }
     environment:
       XGPU_BACKEND_UPSTREAM: http://backend:9090
     ports:

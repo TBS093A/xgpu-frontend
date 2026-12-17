@@ -490,13 +490,6 @@ const AIModelsDashboard = () => {
         </>
     );
 
-    const toolbar = (
-        <button type="button" className="refresh-button" onClick={() => open('pull-hf')}>
-            <i className="fas fa-cloud-arrow-down" aria-hidden="true" />
-            Pull from Hugging Face
-        </button>
-    );
-
     const finishModelAdd = (model) => {
         close();
         list.refresh();
@@ -514,16 +507,15 @@ const AIModelsDashboard = () => {
                 selectedId={selectedId}
                 onSelect={select}
                 renderDetails={renderDetails}
-                toolbar={toolbar}
                 onCreate={() => open('create')}
                 createLabel="New AI Model"
                 emptyText="No AI models yet."
             />
             {modal && (
                 <Modal onClose={close}>
-                    {(modal.type === 'create' || modal.type === 'pull-hf') && (
+                    {modal.type === 'create' && (
                         <NewAiModelModal
-                            initialTab={modal.type === 'pull-hf' ? 'huggingface' : 'upload'}
+                            initialTab="upload"
                             onCreated={finishModelAdd}
                             onPulled={({ model }) => finishModelAdd(model)}
                         />

@@ -22,6 +22,11 @@ v2). The README explains how `/api` is proxied, the layout and the UI tests.
    `localStorage` only in effects or behind a `typeof window` check.
 7. **User-visible flows have a Playwright scenario** in `e2e/tests/`. A new view or form gets one,
    and a changed flow updates its scenario.
+8. **Every call matches the backend contract.** `scripts/check_api_contract.py` checks each call in
+   `src/` against `application_v2/openapi.json` on xgpu-backend `develop`. Build paths so the
+   checker can resolve them: literals, template literals, or a path helper defined in the same file
+   (`const projectPath = (id) => ...`). A call to an endpoint that is not on `develop` yet waits for
+   the backend PR, or goes in `api-contract-exceptions.json` with a reason until it lands.
 
 ## Commands
 
@@ -29,6 +34,8 @@ v2). The README explains how `/api` is proxied, the layout and the UI tests.
 npm ci
 XGPU_BACKEND_UPSTREAM=http://localhost:9090 npm run develop   # http://localhost:8000
 npm run build                                                # the SSR build CI runs in the image
+# API calls vs the backend contract (a local xgpu-backend checkout, or a downloaded openapi.json)
+python3 scripts/check_api_contract.py --openapi ../xgpu-backend/application_v2/openapi.json
 # UI tests against the image and the released backend (see README "UI tests")
 docker build -t xgpu-frontend:e2e . && docker compose -f e2e/compose.yml up -d
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
@@ -38,8 +45,8 @@ cd e2e && npm ci && npx playwright install chromium && npx playwright test
 
 - Branch from `develop` (`feat/…`, `fix/…`, `chore/…`). PRs target `develop`, and commits follow
   Conventional Commits with a scope.
-- `pre-merge` is the gate. It runs CI policy (SHA-pinned actions), gitleaks, Semgrep, Trivy, an
-  image build with an nginx smoke test, and the UI tests (on PRs only with the `e2e` label). The
+- `pre-merge` is the gate. It runs CI policy (SHA-pinned actions), gitleaks, Semgrep, Trivy, the
+  API contract check, an image build with an nginx smoke test, and the UI tests (on PRs only with the `e2e` label). The
   backend's `post-merge` also runs these UI tests against each backend candidate.
 - `ci-gate.py` and `build-pr-comment.py` are shared with xgpu-backend. Keep them identical, and
   change them there first.

@@ -2,6 +2,7 @@
 #
 #   CI policy (SHA-pinned actions, PR isolation) | secret scan (gitleaks) | SAST (Semgrep)
 #   | SCA deps (Trivy fs on package-lock.json)
+#   | API contract (calls under src/ vs xgpu-backend develop's openapi.json)
 #   | image build (npm ci + gatsby build inside) + smoke test (nginx) + scan (Trivy image)
 #     -> UI tests (ui-e2e.yml): Playwright on that image with the latest backend release - on PRs
 #        only with the "e2e" label, always in post-merge (release qualification)
@@ -132,6 +133,49 @@ jobs:
             trivy-fs-report.json
           if-no-files-found: ignore
 
+  api-contract:
+    # Every API call under src/ against the OpenAPI document xgpu-backend commits and keeps equal to
+    # its app (application_v2/openapi.json on develop). A call to an operation the backend does not
+    # have fails here, not in production. Exceptions need a reason in api-contract-exceptions.json.
+    name: API calls vs backend openapi.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: TBS093A/xgpu-backend
+          ref: develop
+          path: .backend
+          persist-credentials: false
+          sparse-checkout: application_v2/openapi.json
+          sparse-checkout-cone-mode: false
+      - name: unit tests of the checker
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: check the calls
+        run: |
+          set -uo pipefail
+          spec=.backend/application_v2/openapi.json
+          if [ ! -f "$spec" ]; then
+            # Until the backend's snapshot lands on develop there is nothing to check against.
+            python3 ci-gate.py result api-contract 0 "skipped: no openapi.json on xgpu-backend develop yet"
+            exit 0
+          fi
+          rc=0
+          python3 scripts/check_api_contract.py --openapi "$spec" --json api-contract.json \
+            | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          detail=$(jq -r '"\(.checked) calls checked, \(.errors | length) without a backend operation, \(.unresolved) not resolvable"' api-contract.json)
+          python3 ci-gate.py result api-contract "$rc" "$detail"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: gate-api-contract
+          path: |
+            gate-results.json
+            api-contract.json
+          if-no-files-found: ignore
+
   image:
     name: image build, smoke test & scan (Trivy image)
     runs-on: ubuntu-latest
@@ -209,7 +253,7 @@ jobs:
 
   gate:
     name: pre-merge gate
-    needs: [ci-policy, secrets, semgrep, sca-fs, image, ui-e2e]
+    needs: [ci-policy, secrets, semgrep, sca-fs, api-contract, image, ui-e2e]
     # !cancelled(): a run superseded by a newer one (e.g. the "labeled" event) reports nothing
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

@@ -15,4 +15,13 @@ export const servers = {
     /** Recent verification verdicts for attempts run on this node, including rejection reasons. */
     verifications: (id, { rejectedOnly = true, limit = 20 } = {}) =>
         client.get(`${resource.itemPath(id)}/verifications`, { params: { rejected_only: rejectedOnly, limit } }).then(data),
+
+    /** Command a node agent to install/pre-warm a Python runtime, Docker image, or verify tools. */
+    provision: (id, payload) => client.post(`${resource.itemPath(id)}/provisions`, payload).then(data),
+
+    /** List recent provisioning directives executed on a node. */
+    provisions: (id) => client.get(`${resource.itemPath(id)}/provisions`).then(data),
+
+    /** Poll one provisioning directive by UUID. */
+    getProvision: (provisionId) => client.get(`/servers/provisions/${encodeURIComponent(provisionId)}`).then(data),
 };

@@ -15,6 +15,143 @@ import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
 
 const STATUS_POLL_MS = 10000;
+const ACTIVE_PROVISION_STATUSES = new Set(['PENDING', 'RUNNING']);
+const PROVISION_KINDS = [
+    { value: 'python_runtime', label: 'Python AI runtime (uv + torch + packages)' },
+    { value: 'docker_image', label: 'Pre-pull Docker workload image' },
+    { value: 'verify_tools', label: 'Verify native tools (blender / ffmpeg / python)' },
+];
+
+function splitCsv(raw) {
+    return raw
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+}
+
+function ProvisionServerForm({ server, onProvisioned }) {
+    const form = useForm({
+        kind: server.agent_runner === 'docker' ? 'docker_image' : 'python_runtime',
+        preset: 'ai-default',
+        python_version: '',
+        extra_packages: '',
+        image: '',
+        tools: 'blender, ffmpeg, python',
+    });
+    const { values } = form;
+
+    const submit = async () => {
+        const payload = { kind: values.kind };
+        if (values.kind === 'python_runtime') {
+            if (values.preset) payload.preset = values.preset;
+            if (values.python_version.trim()) payload.python_version = values.python_version.trim();
+            const extra = splitCsv(values.extra_packages);
+            if (extra.length) payload.packages = extra;
+        } else if (values.kind === 'docker_image') {
+            payload.image = values.image.trim();
+        } else if (values.kind === 'verify_tools') {
+            payload.tools = splitCsv(values.tools);
+        }
+        onProvisioned(await servers.provision(server.id, payload));
+    };
+
+    const disabled =
+        (values.kind === 'docker_image' && !values.image.trim()) ||
+        (values.kind === 'verify_tools' && splitCsv(values.tools).length === 0);
+
+    return (
+        <Form title={`PROVISION NODE: ${server.name}`} onSubmit={submit} submitLabel="DISPATCH PROVISION" disabled={disabled}>
+            <Field {...form.field('kind')} label="PROVISIONING ACTION" type="select" options={PROVISION_KINDS} />
+            {values.kind === 'python_runtime' && (
+                <>
+                    <Field
+                        {...form.field('preset')}
+                        label="RUNTIME PRESET"
+                        type="select"
+                        options={[
+                            { value: 'ai-default', label: 'AI default (torch + transformers + peft + datasets + trl + diffusers)' },
+                            { value: 'custom', label: 'Custom packages only' },
+                        ]}
+                    />
+                    <Field
+                        {...form.field('python_version')}
+                        label="PYTHON VERSION (OPTIONAL)"
+                        placeholder="Defaults to server default (e.g. 3.11)"
+                    />
+                    <Field
+                        {...form.field('extra_packages')}
+                        label="EXTRA PACKAGES (OPTIONAL)"
+                        placeholder="scipy==1.14.1, einops==0.8.0"
+                        help="Comma-separated pip requirement specifiers installed into the managed uv venv."
+                    />
+                </>
+            )}
+            {values.kind === 'docker_image' && (
+                <Field
+                    {...form.field('image')}
+                    label="DOCKER IMAGE"
+                    placeholder="ghcr.io/tbs093a/xgpu-inference:4"
+                    help="The agent pulls this image ahead of jobs."
+                />
+            )}
+            {values.kind === 'verify_tools' && (
+                <Field
+                    {...form.field('tools')}
+                    label="TOOLS TO VERIFY"
+                    placeholder="blender, ffmpeg, python"
+                    help="Comma-separated tool names resolved on the host."
+                />
+            )}
+        </Form>
+    );
+}
+
+function ServerProvisionsPanel({ serverId, refreshKey }) {
+    const [items, setItems] = useState([]);
+
+    useEffect(() => {
+        let cancelled = false;
+        let timerId = null;
+
+        const poll = async () => {
+            try {
+                const rows = await servers.provisions(serverId);
+                if (cancelled) return;
+                const list = Array.isArray(rows) ? rows : [];
+                setItems(list);
+                if (list.some((row) => ACTIVE_PROVISION_STATUSES.has(row.status))) {
+                    timerId = window.setTimeout(poll, 3000);
+                }
+            } catch {
+                // Non-fatal: server details still render cleanly.
+            }
+        };
+
+        poll();
+        return () => {
+            cancelled = true;
+            if (timerId !== null) window.clearTimeout(timerId);
+        };
+    }, [serverId, refreshKey]);
+
+    if (items.length === 0) return null;
+
+    return (
+        <div className="settings-section" data-testid="server-provisions">
+            <h4>Runtime Provisioning</h4>
+            <ul className="verification-rejections-list">
+                {items.slice(0, 5).map((item) => (
+                    <li key={item.id}>
+                        <StatusText status={item.status} /> <strong>{item.kind}</strong>{' '}
+                        <small>({formatAgo(item.created_at)})</small>
+                        {item.error && <div className="error-message">{item.error}</div>}
+                        {item.log_tail && <pre className="code-block">{item.log_tail}</pre>}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
 
 
 const validateServer = validator({
@@ -179,6 +316,7 @@ const ServersDashboard = () => {
     const [selectedId, select] = useSelection();
     const { open: openTab } = useDashboard();
     const list = useResource(resources.servers, { selectedId, pollMs: STATUS_POLL_MS });
+    const [provisionTick, setProvisionTick] = useState(0);
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
     const owns = useCanManage();
@@ -192,6 +330,7 @@ const ServersDashboard = () => {
         { label: 'Telemetry', onClick: () => open('telemetry', server) },
         ...(owns(server)
             ? [
+                  { label: 'Provision', onClick: () => open('provision', server) },
                   { label: 'Edit', onClick: () => open('edit', server) },
                   { label: 'Rotate token', onClick: rotate },
                   { label: 'Share', onClick: () => open('share', server) },
@@ -244,6 +383,7 @@ const ServersDashboard = () => {
                     ]}
                 />
                 <GpuLivePanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
+                <ServerProvisionsPanel serverId={liveServer.id} refreshKey={provisionTick} />
                 <VerificationRejectionsPanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
             </>
         );
@@ -286,6 +426,16 @@ const ServersDashboard = () => {
                     {modal.type === 'token' && <TokenReveal server={modal.item} />}
                     {modal.type === 'share' && <ShareWithGroup kind="servers" objectId={modal.item.id} objectName={modal.item.name} />}
                     {modal.type === 'telemetry' && <HostTelemetryModal server={modal.item} />}
+                    {modal.type === 'provision' && (
+                        <ProvisionServerForm
+                            server={modal.item}
+                            onProvisioned={() => {
+                                setProvisionTick((n) => n + 1);
+                                select(modal.item.id);
+                                close();
+                            }}
+                        />
+                    )}
                 </Modal>
             )}
         </>

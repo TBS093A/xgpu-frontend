@@ -11,6 +11,11 @@ const datasetChoice = {
     label: (dataset) => `${dataset.name} (${dataset.file_count} files, #${dataset.id})`,
 };
 
+const aiModelChoice = {
+    service: aiModels,
+    label: (model) => `${model.name} (#${model.id})`,
+};
+
 /**
  * Parameters that name an object the user has: offered as a select of those objects.
  * param name -> where to load them, which ones fit (default: all) and how to label one.
@@ -18,9 +23,13 @@ const datasetChoice = {
 const CHOICE_SOURCES = {
     model_id: { service: models3d, label: (model) => `${model.name} v${model.version} (.${model.extension})` },
     render_id: { service: renders, label: (render) => `${render.name} (#${render.id})` },
-    ai_model_id: { service: aiModels, label: (model) => `${model.name} (#${model.id})` },
+    ai_model_id: aiModelChoice,
+    controlnet_model_id: aiModelChoice,
     dataset_id: datasetChoice,
     background_dataset_id: datasetChoice,
+    code_dataset_id: datasetChoice,
+    data_dataset_id: datasetChoice,
+    input_dataset_id: datasetChoice,
 };
 
 const schemaProperties = (workload) => Object.keys(workload.params_schema?.properties || {});

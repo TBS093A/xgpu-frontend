@@ -1,3 +1,4 @@
+import client, { data } from './client';
 import { createResource } from './resource';
 import { postFiles } from './storage';
 
@@ -21,4 +22,13 @@ export const aiModels = {
         if (files.length) await aiModels.uploadFiles(model, files, onProgress);
         return model;
     },
+
+    /** Pull a Hugging Face Hub repository directly into object storage as a new AI model. */
+    pullHuggingFace: (payload) => client.post('/ai/models/pull-huggingface', payload).then(data),
+
+    /** Poll the progress of one Hugging Face pull by UUID. */
+    getPull: (pullId) => client.get(`/ai/models/pulls/${encodeURIComponent(pullId)}`).then(data),
+
+    /** List recent Hugging Face pulls for an AI model. */
+    listPulls: (modelId) => client.get(`${resource.itemPath(modelId)}/pulls`).then(data),
 };

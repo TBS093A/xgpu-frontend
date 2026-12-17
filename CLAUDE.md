@@ -37,7 +37,7 @@ npm run build                                                # the SSR build CI 
 # API calls vs the backend contract (a local xgpu-backend checkout, or a downloaded openapi.json)
 python3 scripts/check_api_contract.py --openapi ../xgpu-backend/application_v2/openapi.json
 # UI tests against the image and the released backend (see README "UI tests")
-docker build -t xgpu-frontend:e2e . && docker compose -f e2e/compose.yml up -d
+docker build -t xgpu-frontend:e2e . && docker compose -f e2e/compose.yml up -d --wait
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 

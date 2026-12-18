@@ -7,6 +7,8 @@ import { session } from './session';
 export const SERVING_TASKS = ['text-generation', 'embeddings', 'caption', 'ocr', 'classification'];
 export const SERVING_RUNTIMES = ['simple-transformers', 'vllm', 'sglang', 'tgi', 'triton'];
 export const SERVING_DEVICES = ['CUDA', 'CPU'];
+export const SERVING_QUANTIZATIONS = ['auto', 'none', '4bit', '8bit'];
+export const SERVING_DEVICE_MAPS = ['auto', 'single'];
 
 /** An example request body per task, for the invoke form. */
 export const EXAMPLE_INPUTS = {

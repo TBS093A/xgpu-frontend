@@ -3,6 +3,8 @@ import React from 'react';
 import {
     MAX_PAGE_LIMIT,
     SERVING_DEVICES,
+    SERVING_DEVICE_MAPS,
+    SERVING_QUANTIZATIONS,
     SERVING_RUNTIMES,
     SERVING_TASKS,
     aiModels,
@@ -51,6 +53,9 @@ export function EndpointForm({ onCreated }) {
             task: SERVING_TASKS[0],
             runtime: SERVING_RUNTIMES[0],
             device: SERVING_DEVICES[0],
+            quantization: SERVING_QUANTIZATIONS[0],
+            device_map: SERVING_DEVICE_MAPS[0],
+            min_gpu_memory_mb: '',
             python: '',
             min_replicas: '0',
             max_replicas: '1',
@@ -69,6 +74,12 @@ export function EndpointForm({ onCreated }) {
                     task: values.task,
                     runtime: values.runtime,
                     device: values.device,
+                    ...(values.runtime === 'simple-transformers'
+                        ? { quantization: values.quantization, device_map: values.device_map }
+                        : {}),
+                    ...(values.device === 'CUDA' && values.min_gpu_memory_mb
+                        ? { min_gpu_memory_mb: Number(values.min_gpu_memory_mb) }
+                        : {}),
                     ...(values.python ? { python: values.python } : {}),
                 },
                 min_replicas: Number(values.min_replicas),
@@ -87,12 +98,40 @@ export function EndpointForm({ onCreated }) {
                 <Field {...form.field('device')} label="DEVICE" type="select" options={optionsOf(SERVING_DEVICES)} />
             </div>
             {values.runtime === 'simple-transformers' && (
+                <>
+                    <div className="form-row">
+                        <Field
+                            {...form.field('quantization')}
+                            label="QUANTIZATION"
+                            type="select"
+                            options={optionsOf(SERVING_QUANTIZATIONS)}
+                            help="auto enables 4-bit NF4 when weights exceed GPU VRAM budget"
+                        />
+                        <Field
+                            {...form.field('device_map')}
+                            label="DEVICE MAP"
+                            type="select"
+                            options={optionsOf(SERVING_DEVICE_MAPS)}
+                            help="auto enables multi-GPU or CPU RAM offload via accelerate"
+                        />
+                    </div>
+                    <Field
+                        {...form.field('python')}
+                        label="PYTHON"
+                        type="select"
+                        options={pythonOptions}
+                        help="Nodes without Docker build this Python with torch for the replica; Docker nodes use the inference image"
+                    />
+                </>
+            )}
+            {values.device === 'CUDA' && (
                 <Field
-                    {...form.field('python')}
-                    label="PYTHON"
-                    type="select"
-                    options={pythonOptions}
-                    help="Nodes without Docker build this Python with torch for the replica; Docker nodes use the inference image"
+                    {...form.field('min_gpu_memory_mb')}
+                    label="MIN GPU VRAM (MB)"
+                    type="number"
+                    min={0}
+                    placeholder="0 (any GPU)"
+                    help="Optional minimum VRAM to target a stronger GPU (e.g. 5000 for >= 6 GB cards)"
                 />
             )}
             <div className="form-row">

@@ -1,7 +1,6 @@
 // Forms of the Serving view: a new endpoint, a new revision, the traffic split, a test request.
-import React, { useState } from 'react';
+import React from 'react';
 import {
-    EXAMPLE_INPUTS,
     MAX_PAGE_LIMIT,
     SERVING_DEVICES,
     SERVING_RUNTIMES,
@@ -14,8 +13,7 @@ import { rules, validator } from '../../../../utils/validation';
 import { Field } from '../../../forms/Field';
 import { Form, useForm } from '../../../forms/Form';
 import { optionsOf } from '../../common';
-
-const pretty = (value) => JSON.stringify(value, null, 2);
+export { TryItPanel as InvokeForm } from './TryItPanel';
 
 /** AI models the user may serve, as select options. */
 function useModelOptions() {
@@ -165,32 +163,5 @@ export function TrafficForm({ endpoint, revisions, onSaved }) {
                 ))}
             </div>
         </Form>
-    );
-}
-
-/** Send one request to the endpoint and show the answer. */
-export function InvokeForm({ endpoint }) {
-    const example = EXAMPLE_INPUTS[endpoint.params?.task] || { prompt: '' };
-    const form = useForm({ input: pretty(example) }, validator({ input: [rules.required, rules.json] }));
-    const [answer, setAnswer] = useState(null);
-    const send = async () => {
-        setAnswer(null);
-        setAnswer(await endpoints.invoke(endpoint.id, JSON.parse(form.values.input)));
-    };
-    return (
-        <>
-            <Form onSubmit={send} submitLabel="SEND REQUEST" disabled={!form.isValid} className="inline-form">
-                <Field {...form.field('input')} label="INPUT (JSON)" type="textarea" spellCheck={false} />
-            </Form>
-            {answer && (
-                <div className="invoke-answer">
-                    <div className="invoke-answer__meta">
-                        Request {answer.id} · <strong>{answer.status}</strong>
-                        {answer.revision_id && ` · revision ${answer.revision_id}`}
-                    </div>
-                    <pre className="code-block">{answer.error || pretty(answer.output)}</pre>
-                </div>
-            )}
-        </>
     );
 }

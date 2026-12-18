@@ -8,7 +8,8 @@ import { ResourceList } from '../../../ResourceList';
 import { Badge, DetailRows, Modal, Tabs, confirmed } from '../../../ui';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { deleteAction, useActionRunner, useCanManage, useModal } from '../../common';
-import { EndpointForm, InvokeForm, RevisionForm, TrafficForm } from './ServingForms';
+import { EndpointForm, RevisionForm, TrafficForm } from './ServingForms';
+import { TryItPanel } from './TryItPanel';
 
 const LIST_POLL_MS = 15000;
 
@@ -157,7 +158,7 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
                 />
             )}
             {tab === 'revisions' && <Revisions endpoint={endpoint} canManage={canManage} onChanged={onChanged} run={run} />}
-            {tab === 'try' && <InvokeForm endpoint={endpoint} />}
+            {tab === 'try' && <TryItPanel endpoint={endpoint} />}
         </>
     );
 }

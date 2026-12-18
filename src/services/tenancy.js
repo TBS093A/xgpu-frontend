@@ -30,6 +30,7 @@ export const TOKEN_SCOPES = [
     'plugins:read',
     'plugins:invoke',
     'inference:invoke',
+    'endpoints:manage',
 ];
 /** A token for the xgpu CLI / scripts that only reads and submits work. */
 export const DEFAULT_TOKEN_SCOPES = ['jobs:submit', 'jobs:read', 'datasets:read', 'models:read'];

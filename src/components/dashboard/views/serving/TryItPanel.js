@@ -164,7 +164,9 @@ function TextChatPlayground({ endpoint, outputMode }) {
         const history = [...messages, userMsg];
         const apiMessages = [
             ...(systemPrompt.trim() ? [{ role: 'system', content: systemPrompt.trim() }] : []),
-            ...history.map(({ role, content }) => ({ role, content })),
+            ...history
+                .filter((m) => !m.error && typeof m.content === 'string' && m.content.trim().length > 0)
+                .map(({ role, content }) => ({ role, content })),
         ];
 
         const assistantIndex = history.length;
@@ -196,7 +198,13 @@ function TextChatPlayground({ endpoint, outputMode }) {
                                   content: res.output.text,
                                   raw: res,
                                   streaming: false,
-                                  meta: { ttftMs: res.ttftMs, elapsedMs: res.elapsedMs, chunks: res.chunks, revision_id: res.revision_id },
+                                  meta: {
+                                      ttftMs: res.ttftMs,
+                                      elapsedMs: res.elapsedMs,
+                                      chunks: res.chunks,
+                                      revision_id: res.revision_id,
+                                      finish_reason: res.finish_reason,
+                                  },
                               }
                             : m,
                     ),
@@ -348,6 +356,9 @@ function TextChatPlayground({ endpoint, outputMode }) {
                                         {msg.meta.ttftMs != null && `TTFT ${(msg.meta.ttftMs / 1000).toFixed(2)}s · `}
                                         {msg.meta.elapsedMs != null && `${(msg.meta.elapsedMs / 1000).toFixed(2)}s`}
                                         {msg.meta.chunks ? ` · ${msg.meta.chunks} chunks` : ''}
+                                        {msg.meta.finish_reason && msg.meta.finish_reason !== 'stop'
+                                            ? ` · stopped: ${msg.meta.finish_reason}`
+                                            : ''}
                                     </span>
                                 )}
                             </div>

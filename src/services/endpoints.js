@@ -49,7 +49,7 @@ async function streamChatCompletions(model, body, { onChunk, onMeta, signal } = 
     const response = await fetch(`${API_PREFIX}/v1/chat/completions`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ ...body, model, stream: true }),
+        body: JSON.stringify({ wait_seconds: 300, ...body, model, stream: true }),
         signal,
     });
     if (!response.ok) {
@@ -135,12 +135,12 @@ export const endpoints = {
         client.post(`${resource.itemPath(id)}/rollback`, { target_revision_id: targetRevisionId }).then(data),
 
     /** One request; waits up to `wait_seconds` for the answer. */
-    invoke: (id, input, waitSeconds = 60) =>
+    invoke: (id, input, waitSeconds = 180) =>
         client.post(`${resource.itemPath(id)}/invoke`, { input, wait_seconds: waitSeconds }).then(data),
 
     /** OpenAI-compatible non-streaming chat completion. */
     chatCompletions: (model, body) =>
-        client.post('/v1/chat/completions', { ...body, model, stream: false }).then(data),
+        client.post('/v1/chat/completions', { wait_seconds: 300, ...body, model, stream: false }).then(data),
 
     /** OpenAI-compatible live SSE streaming chat completion. */
     streamChatCompletions,

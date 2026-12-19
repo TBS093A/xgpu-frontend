@@ -147,6 +147,16 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
                         ['Model', `#${endpoint.params?.ai_model_id}`],
                         ['Runtime', endpoint.params?.runtime || 'simple-transformers'],
                         ['Device', endpoint.params?.device || 'CUDA'],
+                        [
+                            'Sharding',
+                            endpoint.params?.sharding_strategy && endpoint.params.sharding_strategy !== 'none'
+                                ? `${endpoint.params.sharding_strategy} · ${endpoint.params.nodes || 1} hosts (${
+                                      Array.isArray(endpoint.params.shard_weights)
+                                          ? endpoint.params.shard_weights.join('/')
+                                          : 'auto capacity split'
+                                  })`
+                                : 'Single host',
+                        ],
                         ['Replicas', replicasText(endpoint)],
                         ['Scale up at', `${endpoint.target_backlog} open requests per replica`],
                         ['Scale down after', `${endpoint.idle_seconds} s idle`],

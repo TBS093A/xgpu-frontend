@@ -18,4 +18,4 @@ export { openJobEvents, applyJobEvent, isCheckTask } from './jobEvents';
 export { organizations, projects, secrets, accessTokens, auditEvents, PROJECT_ROLES, SECRET_KINDS, BUDGET_POLICIES, LIMIT_REDUCTION_POLICIES, TOKEN_SCOPES, DEFAULT_TOKEN_SCOPES, SLUG_PATTERN, slugify } from './tenancy';
 export { pools, POOL_WORKLOADS, POOL_ACCESS_POLICIES } from './pools';
 export { experiments, modelRegistry, MODEL_STAGES, MODEL_FRAMEWORKS } from './experiments';
-export { endpoints, SERVING_TASKS, SERVING_RUNTIMES, SERVING_DEVICES, SERVING_QUANTIZATIONS, SERVING_DEVICE_MAPS, EXAMPLE_INPUTS } from './endpoints';
+export { endpoints, SERVING_TASKS, SERVING_RUNTIMES, SERVING_DEVICES, SERVING_QUANTIZATIONS, SERVING_DEVICE_MAPS, SERVING_SHARDING_STRATEGIES, SERVING_INTERCONNECTS, EXAMPLE_INPUTS } from './endpoints';

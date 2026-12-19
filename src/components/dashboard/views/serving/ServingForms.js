@@ -4,8 +4,10 @@ import {
     MAX_PAGE_LIMIT,
     SERVING_DEVICES,
     SERVING_DEVICE_MAPS,
+    SERVING_INTERCONNECTS,
     SERVING_QUANTIZATIONS,
     SERVING_RUNTIMES,
+    SERVING_SHARDING_STRATEGIES,
     SERVING_TASKS,
     aiModels,
     endpoints,
@@ -34,9 +36,32 @@ function usePythonOptions() {
     return [{ value: '', label: fallback }].concat(offered.map((version) => ({ value: version, label: `Python ${version}` })));
 }
 
+function parseShardWeights(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed || trimmed.toLowerCase() === 'auto') return 'auto';
+    const parts = trimmed.split(',').map((s) => Number(s.trim()));
+    if (parts.some((n) => !Number.isFinite(n) || n <= 0)) return null;
+    return parts;
+}
+
 const validateEndpoint = validator({
     name: [rules.required],
     ai_model_id: [rules.required],
+    nodes: [
+        rules.required,
+        rules.integer,
+        rules.min(1),
+        (value, values) => (values.sharding_strategy !== 'none' && Number(value) < 2 ? 'Distributed sharding requires at least 2 hosts' : null),
+    ],
+    shard_weights: [
+        (value, values) => {
+            if (values.sharding_strategy !== 'pipeline') return null;
+            const parsed = parseShardWeights(value);
+            if (parsed === null) return 'Use "auto" or comma-separated positive numbers (e.g. 65, 35)';
+            if (Array.isArray(parsed) && parsed.length !== Number(values.nodes)) return `Provide exactly ${values.nodes} weights`;
+            return null;
+        },
+    ],
     min_replicas: [rules.required, rules.integer, rules.min(0)],
     max_replicas: [rules.required, rules.integer, rules.min(1), (value, values) => (Number(value) < Number(values.min_replicas) ? 'At least the minimum' : null)],
     target_backlog: [rules.required, rules.integer, rules.min(1)],
@@ -55,6 +80,11 @@ export function EndpointForm({ onCreated }) {
             device: SERVING_DEVICES[0],
             quantization: SERVING_QUANTIZATIONS[0],
             device_map: SERVING_DEVICE_MAPS[0],
+            sharding_strategy: 'none',
+            nodes: '1',
+            shard_weights: 'auto',
+            interconnect: SERVING_INTERCONNECTS[0],
+            allow_heterogeneous: 'true',
             min_gpu_memory_mb: '',
             python: '',
             min_replicas: '0',
@@ -77,6 +107,23 @@ export function EndpointForm({ onCreated }) {
                     ...(values.runtime === 'simple-transformers'
                         ? { quantization: values.quantization, device_map: values.device_map }
                         : {}),
+                    ...(values.sharding_strategy !== 'none'
+                        ? {
+                              sharding_strategy: values.sharding_strategy,
+                              nodes: Number(values.nodes),
+                              interconnect: values.interconnect,
+                              allow_heterogeneous: values.allow_heterogeneous === 'true',
+                              ...(values.sharding_strategy === 'pipeline'
+                                  ? {
+                                        pipeline_parallel_size: Number(values.nodes),
+                                        shard_weights: parseShardWeights(values.shard_weights) || 'auto',
+                                    }
+                                  : {}),
+                              ...(values.sharding_strategy === 'tensor'
+                                  ? { tensor_parallel_size: Number(values.nodes) }
+                                  : {}),
+                          }
+                        : {}),
                     ...(values.device === 'CUDA' && values.min_gpu_memory_mb
                         ? { min_gpu_memory_mb: Number(values.min_gpu_memory_mb) }
                         : {}),
@@ -97,6 +144,58 @@ export function EndpointForm({ onCreated }) {
                 <Field {...form.field('runtime')} label="RUNTIME" type="select" options={optionsOf(SERVING_RUNTIMES)} />
                 <Field {...form.field('device')} label="DEVICE" type="select" options={optionsOf(SERVING_DEVICES)} />
             </div>
+            <div className="form-row">
+                <Field
+                    {...form.field('sharding_strategy')}
+                    onChange={(next) => {
+                        form.set('sharding_strategy', next);
+                        if (next !== 'none' && Number(values.nodes) < 2) form.set('nodes', '2');
+                        if (next === 'none') form.set('nodes', '1');
+                    }}
+                    label="MULTI-HOST SHARDING"
+                    type="select"
+                    options={SERVING_SHARDING_STRATEGIES}
+                    help="Split one replica across multiple hosts on the same site (Pipeline = by layers; Tensor = within layers)"
+                />
+                {values.sharding_strategy !== 'none' && (
+                    <Field
+                        {...form.field('nodes')}
+                        label="HOSTS PER REPLICA"
+                        type="number"
+                        min={2}
+                        max={16}
+                        help="Cooperating hosts forming one replica gang"
+                    />
+                )}
+            </div>
+            {values.sharding_strategy === 'pipeline' && (
+                <Field
+                    {...form.field('shard_weights')}
+                    label="HOST CAPACITY SPLIT"
+                    placeholder="auto (or e.g. 65, 35)"
+                    help="auto assigns layer percentages from each host's free GPU VRAM; or specify custom shares per host"
+                />
+            )}
+            {values.sharding_strategy !== 'none' && (
+                <div className="form-row">
+                    <Field
+                        {...form.field('interconnect')}
+                        label="INTERCONNECT"
+                        type="select"
+                        options={optionsOf(SERVING_INTERCONNECTS)}
+                        help="auto uses TCP for Pipeline Parallelism (Windows/LAN) and NCCL for Tensor Parallelism"
+                    />
+                    <Field
+                        {...form.field('allow_heterogeneous')}
+                        label="HETEROGENEOUS GPUS"
+                        type="select"
+                        options={[
+                            { value: 'true', label: 'Allowed (recommended for pipeline)' },
+                            { value: 'false', label: 'Strict homogeneous only' },
+                        ]}
+                    />
+                </div>
+            )}
             {values.runtime === 'simple-transformers' && (
                 <>
                     <div className="form-row">

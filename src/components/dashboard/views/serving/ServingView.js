@@ -1,17 +1,19 @@
 // Serving: inference endpoints with their revisions, traffic split, rollback and a test request.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { endpoints } from '../../../../services';
 import { useResource } from '../../../../hooks/useResource';
 import { resources } from '../../../../redux/resources';
-import { formatAgo, formatDate, shortId } from '../../../../utils/format';
+import { formatAgo, formatDate, formatPercent, shortId } from '../../../../utils/format';
 import { ResourceList } from '../../../ResourceList';
 import { Badge, DetailRows, Modal, Tabs, confirmed } from '../../../ui';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { deleteAction, useActionRunner, useCanManage, useModal } from '../../common';
+import { ReplicaLoadingPanel } from './ReplicaLoadingPanel';
 import { EndpointForm, RevisionForm, TrafficForm } from './ServingForms';
 import { TryItPanel } from './TryItPanel';
 
 const LIST_POLL_MS = 15000;
+const LOADING_POLL_MS = 2500;
 
 const REVISION_TONES = { ACTIVE: 'success', READY: 'info', WARMING_UP: 'queued', DRAINING: 'warning', RETIRED: 'neutral' };
 const revisionTone = (state) => REVISION_TONES[state] || 'neutral';
@@ -26,7 +28,11 @@ const columns = [
         label: 'Replicas',
         value: replicasText,
         render: (endpoint) => (
-            <Badge tone={endpoint.replicas.length ? 'success' : 'neutral'}>{replicasText(endpoint)}</Badge>
+            <Badge tone={endpoint.is_loading ? 'warning' : endpoint.replicas.length ? 'success' : 'neutral'}>
+                {endpoint.is_loading
+                    ? `${replicasText(endpoint)} · loading ${formatPercent(endpoint.loading_progress)}`
+                    : replicasText(endpoint)}
+            </Badge>
         ),
     },
     { label: 'Queue', value: (endpoint) => endpoint.open_requests },
@@ -130,6 +136,15 @@ function Revisions({ endpoint, canManage, onChanged, run }) {
 
 function EndpointDetails({ endpoint, canManage, onChanged, run }) {
     const [tab, setTab] = useState('overview');
+    const { open: openTab } = useDashboard();
+    const isLoading = Boolean(endpoint.is_loading);
+
+    useEffect(() => {
+        if (!isLoading) return undefined;
+        const timer = window.setInterval(onChanged, LOADING_POLL_MS);
+        return () => window.clearInterval(timer);
+    }, [isLoading, onChanged]);
+
     const tabs = [
         { id: 'overview', label: 'Overview' },
         { id: 'revisions', label: 'Revisions', count: endpoint.revisions?.length || 0 },
@@ -138,6 +153,7 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
     return (
         <>
             <h3>Endpoint {endpoint.name}</h3>
+            <ReplicaLoadingPanel endpoint={endpoint} onOpenJob={(jobId) => openTab('jobs', jobId)} />
             <Tabs tabs={tabs} active={tab} onChange={setTab} label="Endpoint sections" />
             {tab === 'overview' && (
                 <DetailRows

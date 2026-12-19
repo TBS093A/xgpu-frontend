@@ -9,6 +9,13 @@ export const SERVING_RUNTIMES = ['simple-transformers', 'vllm', 'sglang', 'tgi',
 export const SERVING_DEVICES = ['CUDA', 'CPU'];
 export const SERVING_QUANTIZATIONS = ['auto', 'none', '4bit', '8bit'];
 export const SERVING_DEVICE_MAPS = ['auto', 'single'];
+export const SERVING_SHARDING_STRATEGIES = [
+    { value: 'none', label: 'Single host (no sharding)' },
+    { value: 'pipeline', label: 'Pipeline Parallelism (by layers — heterogeneous GPUs)' },
+    { value: 'tensor', label: 'Tensor Parallelism (within layers — homogeneous)' },
+    { value: 'hybrid', label: 'Hybrid (TP × PP)' },
+];
+export const SERVING_INTERCONNECTS = ['auto', 'tcp', 'nccl'];
 
 /** An example request body per task, for the invoke form. */
 export const EXAMPLE_INPUTS = {

@@ -24,4 +24,16 @@ export const servers = {
 
     /** Poll one provisioning directive by UUID. */
     getProvision: (provisionId) => client.get(`/servers/provisions/${encodeURIComponent(provisionId)}`).then(data),
+
+    /** Auto-discovered network fabrics (subnets, NAT locality, speeds) across visible GPU nodes. */
+    networks: () => client.get('/servers/networks').then(data),
+
+    /** Set or clear (null = auto fastest) the preferred shared subnet for distributed workloads. */
+    setNetworkPreference: (serverIds, preferredSubnet) =>
+        client
+            .patch('/servers/networks/preference', {
+                server_ids: serverIds,
+                preferred_subnet: preferredSubnet || null,
+            })
+            .then(data),
 };

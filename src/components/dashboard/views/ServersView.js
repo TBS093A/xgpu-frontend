@@ -13,6 +13,7 @@ import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
+import { ServerInterfacesTable, ServerNetworksPanel } from './ServerNetworksPanel';
 
 const STATUS_POLL_MS = 10000;
 const ACTIVE_PROVISION_STATUSES = new Set(['PENDING', 'RUNNING']);
@@ -317,9 +318,50 @@ const ServersDashboard = () => {
     const { open: openTab } = useDashboard();
     const list = useResource(resources.servers, { selectedId, pollMs: STATUS_POLL_MS });
     const [provisionTick, setProvisionTick] = useState(0);
+    const [networksData, setNetworksData] = useState(null);
+    const [networkBusy, setNetworkBusy] = useState(false);
+    const [groupByNetwork, setGroupByNetwork] = useState(true);
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
     const owns = useCanManage();
+
+    useEffect(() => {
+        let cancelled = false;
+        const loadNetworks = async () => {
+            try {
+                const data = await servers.networks();
+                if (!cancelled) setNetworksData(data);
+            } catch {
+                // Non-fatal: table view still works cleanly.
+            }
+        };
+        loadNetworks();
+        const timer = window.setInterval(loadNetworks, STATUS_POLL_MS);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
+    }, []);
+
+    const serversById = new Map(list.items.map((item) => [item.id, item]));
+    const canManageAll = (serverIds) =>
+        Array.isArray(serverIds) &&
+        serverIds.length > 0 &&
+        serverIds.every((id) => {
+            const srv = serversById.get(id);
+            return srv ? owns(srv) : false;
+        });
+
+    const handleSelectSubnet = run(async (serverIds, subnet) => {
+        setNetworkBusy(true);
+        try {
+            const updated = await servers.setNetworkPreference(serverIds, subnet);
+            setNetworksData(updated);
+            list.refresh();
+        } finally {
+            setNetworkBusy(false);
+        }
+    });
 
     const rotate = run(async (server) => {
         if (!confirmed(`Issue a new token for "${server.name}"? The running agent stops working until it gets the new one.`)) return;
@@ -357,6 +399,10 @@ const ServersDashboard = () => {
                   capabilities: polled.capabilities,
                   agent_version: polled.agent_version,
                   agent_runner: polled.agent_runner,
+                  address: polled.address,
+                  public_ip: polled.public_ip,
+                  network_interfaces: polled.network_interfaces,
+                  preferred_subnet: polled.preferred_subnet,
               }
             : server;
         return (
@@ -376,12 +422,16 @@ const ServersDashboard = () => {
                         ['Agent', formatAgent(liveServer)],
                         ['Capabilities', (liveServer.capabilities || []).join(', ') || '-'],
                         ['Site', liveServer.site],
+                        ['Address', liveServer.address || '-'],
+                        ['Public NAT IP', liveServer.public_ip || '-'],
+                        ['Distributed subnet', liveServer.preferred_subnet || 'Auto (fastest shared)'],
                         ['Labels', liveServer.labels ? JSON.stringify(liveServer.labels) : '-'],
                         ['Parallel tasks', liveServer.tasks_limit],
                         ['Shared', liveServer.is_shared ? 'yes' : 'no'],
                         ['Reputation', formatReputation(liveServer)],
                     ]}
                 />
+                <ServerInterfacesTable interfaces={liveServer.network_interfaces} />
                 <GpuLivePanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
                 <ServerProvisionsPanel serverId={liveServer.id} refreshKey={provisionTick} />
                 <VerificationRejectionsPanel server={liveServer} onOpenJob={(jobId) => openTab('jobs', jobId)} />
@@ -391,6 +441,28 @@ const ServersDashboard = () => {
 
     return (
         <>
+            {networksData?.fabrics?.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
+                    <button
+                        type="button"
+                        className="xg-btn xg-btn--ghost"
+                        onClick={() => setGroupByNetwork((v) => !v)}
+                    >
+                        {groupByNetwork ? 'Hide Network Groups' : `Show Network Groups (${networksData.fabrics.length})`}
+                    </button>
+                </div>
+            )}
+            {groupByNetwork && (
+                <ServerNetworksPanel
+                    networksData={networksData}
+                    serversById={serversById}
+                    selectedId={selectedId}
+                    onSelect={select}
+                    onSelectSubnet={handleSelectSubnet}
+                    busy={networkBusy}
+                    canManageAll={canManageAll}
+                />
+            )}
             <ResourceList
                 title="GPU Nodes"
                 resource={list}

@@ -20,8 +20,14 @@ const STATUS_POLL_MS = 10000;
 const ACTIVE_PROVISION_STATUSES = new Set(['PENDING', 'RUNNING']);
 const PROVISION_KINDS = [
     { value: 'python_runtime', label: 'Python AI runtime (uv + torch + packages)' },
+    { value: 'install_tools', label: 'Install host tools (Blender / FFmpeg)' },
     { value: 'docker_image', label: 'Pre-pull Docker workload image' },
     { value: 'verify_tools', label: 'Verify native tools (blender / ffmpeg / python)' },
+];
+
+const INSTALLABLE_TOOLS = [
+    { value: 'blender', label: 'Blender 4.2 LTS', hint: 'Enables blender-render & blender-synthetic (Windows & Linux)' },
+    { value: 'ffmpeg', label: 'FFmpeg (GPL + NVENC)', hint: 'Enables video-encode (Windows & Linux)' },
 ];
 
 function splitCsv(raw) {
@@ -41,6 +47,11 @@ function ProvisionServerForm({ server, onProvisioned }) {
         tools: 'blender, ffmpeg, python',
     });
     const { values } = form;
+    const [installTools, setInstallTools] = useState(['blender', 'ffmpeg']);
+
+    const toggleInstallTool = (tool) => {
+        setInstallTools((prev) => (prev.includes(tool) ? prev.filter((item) => item !== tool) : [...prev, tool]));
+    };
 
     const submit = async () => {
         const payload = { kind: values.kind };
@@ -49,6 +60,8 @@ function ProvisionServerForm({ server, onProvisioned }) {
             if (values.python_version.trim()) payload.python_version = values.python_version.trim();
             const extra = splitCsv(values.extra_packages);
             if (extra.length) payload.packages = extra;
+        } else if (values.kind === 'install_tools') {
+            payload.tools = installTools;
         } else if (values.kind === 'docker_image') {
             payload.image = values.image.trim();
         } else if (values.kind === 'verify_tools') {
@@ -58,6 +71,7 @@ function ProvisionServerForm({ server, onProvisioned }) {
     };
 
     const disabled =
+        (values.kind === 'install_tools' && installTools.length === 0) ||
         (values.kind === 'docker_image' && !values.image.trim()) ||
         (values.kind === 'verify_tools' && splitCsv(values.tools).length === 0);
 
@@ -87,6 +101,35 @@ function ProvisionServerForm({ server, onProvisioned }) {
                         help="Comma-separated pip requirement specifiers installed into the managed uv venv."
                     />
                 </>
+            )}
+            {values.kind === 'install_tools' && (
+                <div className="form-group">
+                    <label>TOOLS TO INSTALL</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.35rem' }}>
+                        {INSTALLABLE_TOOLS.map((tool) => (
+                            <label
+                                key={tool.value}
+                                style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontWeight: 'normal' }}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={installTools.includes(tool.value)}
+                                    onChange={() => toggleInstallTool(tool.value)}
+                                />
+                                <span>
+                                    <strong>{tool.label}</strong>
+                                    <br />
+                                    <small style={{ opacity: 0.75 }}>{tool.hint}</small>
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                    <small className="field-help">
+                        Downloads official SHA-256-verified builds into the agent work directory (no admin/root needed) on native
+                        Windows &amp; Linux nodes, or pulls the matching images on Docker nodes. Automatically enables unlocked
+                        capabilities when complete.
+                    </small>
+                </div>
             )}
             {values.kind === 'docker_image' && (
                 <Field

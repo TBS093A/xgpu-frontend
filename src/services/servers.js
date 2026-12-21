@@ -36,4 +36,11 @@ export const servers = {
                 preferred_subnet: preferredSubnet || null,
             })
             .then(data),
+
+    /** List all registered workload capabilities grouped by AI, RENDER, and GENERAL. */
+    capabilityCatalog: () => client.get('/servers/capabilities/catalog').then(data),
+
+    /** Replace, add/remove, or reset a compute node's workload capabilities. */
+    updateCapabilities: (id, payload) =>
+        client.patch(`${resource.itemPath(id)}/capabilities`, payload).then(data),
 };

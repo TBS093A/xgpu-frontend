@@ -13,6 +13,7 @@ import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
+import { ServerCapabilitiesChecklist, ServerCapabilitiesModal } from './ServerCapabilitiesEditor';
 import { ServerInterfacesTable, ServerNetworksPanel } from './ServerNetworksPanel';
 
 const STATUS_POLL_MS = 10000;
@@ -161,7 +162,7 @@ const validateServer = validator({
 });
 
 /** Create (no `server`) or edit one node. */
-function ServerForm({ server, onSaved }) {
+function ServerForm({ server, catalog, onSaved }) {
     const form = useForm(
         {
             name: server?.name || '',
@@ -174,30 +175,62 @@ function ServerForm({ server, onSaved }) {
         validateServer,
     );
     const { values } = form;
+    const [selectedCaps, setSelectedCaps] = useState(() => [...(server?.capabilities || [])]);
+    const [capsTouched, setCapsTouched] = useState(false);
+    const [resetToAgent, setResetToAgent] = useState(false);
+
+    const handleCapsChange = (next) => {
+        setSelectedCaps(next);
+        setCapsTouched(true);
+        setResetToAgent(false);
+    };
+
+    const handleResetCaps = () => {
+        setSelectedCaps([...(server?.reported_capabilities || [])]);
+        setCapsTouched(true);
+        setResetToAgent(true);
+    };
 
     const save = async () => {
         const body = {
             name: values.name.trim(),
+            type: values.type,
+            worker_type: values.type === 'AI' ? values.worker_type : null,
             description: values.description,
             is_shared: values.is_shared,
             tasks_limit: Number(values.tasks_limit),
         };
-        if (server) return onSaved(await servers.update(server.id, body));
-        return onSaved(
-            await servers.create({ ...body, type: values.type, worker_type: values.type === 'AI' ? values.worker_type : null }),
-        );
+        if (server) {
+            if (capsTouched) {
+                body.capabilities = resetToAgent ? null : selectedCaps;
+            }
+            return onSaved(await servers.update(server.id, body));
+        }
+        if (capsTouched && selectedCaps.length > 0) {
+            body.capabilities = selectedCaps;
+        }
+        return onSaved(await servers.create(body));
     };
 
     return (
         <Form title={server ? 'EDIT NODE' : 'REGISTER GPU NODE'} onSubmit={save} submitLabel={server ? 'SAVE' : 'REGISTER'} disabled={!form.isValid}>
             <Field {...form.field('name')} label="NAME" placeholder="rtx-01" />
-            {!server && <Field {...form.field('type')} label="TYPE" type="select" options={optionsOf(SERVER_TYPES)} />}
-            {!server && values.type === 'AI' && (
+            <Field {...form.field('type')} label="TYPE" type="select" options={optionsOf(SERVER_TYPES)} />
+            {values.type === 'AI' && (
                 <Field {...form.field('worker_type')} label="WORKER TYPE" type="select" options={optionsOf(WORKER_TYPES)} />
             )}
             <Field {...form.field('description')} label="DESCRIPTION" />
             <Field {...form.field('tasks_limit')} label="PARALLEL TASKS" type="number" min={1} step={1} help="Keep equal to XGPU_TASKS_LIMIT of the agent." />
             <Field {...form.field('is_shared')} type="checkbox" label="Shared (other users' jobs may run on it)" />
+            <ServerCapabilitiesChecklist
+                catalog={catalog}
+                serverType={values.type}
+                selected={selectedCaps}
+                reported={server?.reported_capabilities}
+                isOverride={server ? (capsTouched ? !resetToAgent : server.capabilities_override != null) : false}
+                onChange={handleCapsChange}
+                onResetToAgent={server ? handleResetCaps : null}
+            />
         </Form>
     );
 }
@@ -321,9 +354,25 @@ const ServersDashboard = () => {
     const [networksData, setNetworksData] = useState(null);
     const [networkBusy, setNetworkBusy] = useState(false);
     const [groupByNetwork, setGroupByNetwork] = useState(true);
+    const [capabilityCatalog, setCapabilityCatalog] = useState([]);
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
     const owns = useCanManage();
+
+    useEffect(() => {
+        let cancelled = false;
+        servers
+            .capabilityCatalog()
+            .then((rows) => {
+                if (!cancelled && Array.isArray(rows)) setCapabilityCatalog(rows);
+            })
+            .catch(() => {
+                // Falls back to built-in capability list in ServerCapabilitiesEditor.
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -372,6 +421,7 @@ const ServersDashboard = () => {
         { label: 'Telemetry', onClick: () => open('telemetry', server) },
         ...(owns(server)
             ? [
+                  { label: 'Capabilities', onClick: () => open('capabilities', server) },
                   { label: 'Provision', onClick: () => open('provision', server) },
                   { label: 'Edit', onClick: () => open('edit', server) },
                   { label: 'Rotate token', onClick: rotate },
@@ -397,6 +447,8 @@ const ServersDashboard = () => {
                   last_metrics: polled.last_metrics,
                   active_workloads: polled.active_workloads,
                   capabilities: polled.capabilities,
+                  reported_capabilities: polled.reported_capabilities,
+                  capabilities_override: polled.capabilities_override,
                   agent_version: polled.agent_version,
                   agent_runner: polled.agent_runner,
                   address: polled.address,
@@ -420,7 +472,25 @@ const ServersDashboard = () => {
                         ['GPU', formatGpu(liveServer.gpu)],
                         ['RAM', liveServer.ram],
                         ['Agent', formatAgent(liveServer)],
-                        ['Capabilities', (liveServer.capabilities || []).join(', ') || '-'],
+                        [
+                            'Capabilities',
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                <span>{(liveServer.capabilities || []).join(', ') || '-'}</span>
+                                <span className="gpu-live-badge is-idle" style={{ fontSize: '0.7rem' }}>
+                                    {liveServer.capabilities_override != null ? 'override' : 'agent'}
+                                </span>
+                                {owns(liveServer) && (
+                                    <button
+                                        type="button"
+                                        className="xg-btn xg-btn--ghost"
+                                        style={{ padding: '0.1rem 0.45rem', fontSize: '0.75rem' }}
+                                        onClick={() => open('capabilities', liveServer)}
+                                    >
+                                        Edit
+                                    </button>
+                                )}
+                            </span>,
+                        ],
                         ['Site', liveServer.site],
                         ['Address', liveServer.address || '-'],
                         ['Public NAT IP', liveServer.public_ip || '-'],
@@ -480,6 +550,7 @@ const ServersDashboard = () => {
                 <Modal onClose={close}>
                     {modal.type === 'create' && (
                         <ServerForm
+                            catalog={capabilityCatalog}
                             onSaved={(server) => {
                                 list.refresh();
                                 open('token', server);
@@ -489,6 +560,17 @@ const ServersDashboard = () => {
                     {modal.type === 'edit' && (
                         <ServerForm
                             server={modal.item}
+                            catalog={capabilityCatalog}
+                            onSaved={(server) => {
+                                list.upserted(server);
+                                close();
+                            }}
+                        />
+                    )}
+                    {modal.type === 'capabilities' && (
+                        <ServerCapabilitiesModal
+                            server={modal.item}
+                            catalog={capabilityCatalog}
                             onSaved={(server) => {
                                 list.upserted(server);
                                 close();

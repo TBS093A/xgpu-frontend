@@ -21,6 +21,7 @@ function slugifyPoolName(fabric) {
 function defaultFabricLabels(fabric) {
     const pairs = [];
     if (fabric.subnet) pairs.push(`fabric.subnet=${fabric.subnet}`);
+    if (fabric.location_key) pairs.push(`fabric.location=${fabric.location_key}`);
     if (fabric.kind) pairs.push(`fabric.kind=${fabric.kind}`);
     if (fabric.nat_public_ip) pairs.push(`fabric.nat=${fabric.nat_public_ip}`);
     return pairs.join(', ');
@@ -40,6 +41,66 @@ const validatePool = validator({
     region: [rules.required],
 });
 
+function FabricNodesChecklist({ members, serversById, canManageServer, selectedIds, onToggle, targetPoolName }) {
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.35rem' }}>
+            {members.map((member) => {
+                const srv = serversById.get(member.server_id);
+                const editable = srv ? canManageServer(srv) : false;
+                const existingPool = srv?.pool_name || member.pool_name;
+                const alreadyInTarget = Boolean(targetPoolName && existingPool === targetPoolName);
+                const checked = selectedIds.includes(member.server_id);
+                return (
+                    <label
+                        key={member.server_id}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '0.5rem',
+                            cursor: editable && !alreadyInTarget ? 'pointer' : 'not-allowed',
+                            opacity: editable && !alreadyInTarget ? 1 : 0.55,
+                            fontWeight: 'normal',
+                        }}
+                    >
+                        <input
+                            type="checkbox"
+                            disabled={!editable || alreadyInTarget}
+                            checked={checked}
+                            onChange={() => onToggle(member.server_id)}
+                        />
+                        <span>
+                            <strong>{member.server_name}</strong>{' '}
+                            <code>{member.ip}</code> ({member.interface}, {formatLinkSpeed(member.speed_mbps)})
+                            {alreadyInTarget && (
+                                <>
+                                    <br />
+                                    <small style={{ opacity: 0.8 }}>
+                                        Already in pool <code>{targetPoolName}</code>
+                                    </small>
+                                </>
+                            )}
+                            {existingPool && !alreadyInTarget && (
+                                <>
+                                    <br />
+                                    <small style={{ opacity: 0.8 }}>
+                                        Currently in pool <code>{existingPool}</code> (will be moved)
+                                    </small>
+                                </>
+                            )}
+                            {!editable && (
+                                <>
+                                    <br />
+                                    <small style={{ opacity: 0.75 }}>Read-only node (cannot reassign)</small>
+                                </>
+                            )}
+                        </span>
+                    </label>
+                );
+            })}
+        </div>
+    );
+}
+
 export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer, onCreated }) {
     const manageableMembers = useMemo(
         () =>
@@ -52,6 +113,7 @@ export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer
 
     const [selectedIds, setSelectedIds] = useState(() => manageableMembers.map((m) => m.server_id));
     const [pinSubnet, setPinSubnet] = useState(() => Boolean(fabric.distributed_ready));
+    const [autoMerge, setAutoMerge] = useState(true);
 
     const defaultDesc = [
         `Fabric ${fabric.subnet} (${formatInterfaceKind(fabric.kind)}`,
@@ -78,10 +140,17 @@ export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer
 
     const submit = async () => {
         const { name, labels, ...rest } = form.values;
+        const parsedLabels = parseLabels(labels);
+        if (autoMerge) {
+            if (fabric.subnet) parsedLabels['fabric.subnet'] = fabric.subnet;
+            if (fabric.location_key) parsedLabels['fabric.location'] = fabric.location_key;
+            parsedLabels['fabric.auto_merge'] = 'true';
+            if (pinSubnet) parsedLabels['fabric.pin_subnet'] = 'true';
+        }
         const payload = {
             ...rest,
             name: name.trim(),
-            labels: parseLabels(labels),
+            labels: parsedLabels,
             server_ids: selectedIds,
         };
         if (pinSubnet && fabric.subnet) {
@@ -119,52 +188,13 @@ export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer
 
             <div className="form-group">
                 <label>NODES TO ASSIGN ({selectedIds.length}/{manageableMembers.length})</label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.35rem' }}>
-                    {(fabric.members || []).map((member) => {
-                        const srv = serversById.get(member.server_id);
-                        const editable = srv ? canManageServer(srv) : false;
-                        const existingPool = srv?.pool_name || member.pool_name;
-                        const checked = selectedIds.includes(member.server_id);
-                        return (
-                            <label
-                                key={member.server_id}
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    gap: '0.5rem',
-                                    cursor: editable ? 'pointer' : 'not-allowed',
-                                    opacity: editable ? 1 : 0.55,
-                                    fontWeight: 'normal',
-                                }}
-                            >
-                                <input
-                                    type="checkbox"
-                                    disabled={!editable}
-                                    checked={checked}
-                                    onChange={() => toggleServer(member.server_id)}
-                                />
-                                <span>
-                                    <strong>{member.server_name}</strong>{' '}
-                                    <code>{member.ip}</code> ({member.interface}, {formatLinkSpeed(member.speed_mbps)})
-                                    {existingPool && (
-                                        <>
-                                            <br />
-                                            <small style={{ opacity: 0.8 }}>
-                                                Currently in pool <code>{existingPool}</code> (will be moved)
-                                            </small>
-                                        </>
-                                    )}
-                                    {!editable && (
-                                        <>
-                                            <br />
-                                            <small style={{ opacity: 0.75 }}>Read-only node (cannot reassign)</small>
-                                        </>
-                                    )}
-                                </span>
-                            </label>
-                        );
-                    })}
-                </div>
+                <FabricNodesChecklist
+                    members={fabric.members || []}
+                    serversById={serversById}
+                    canManageServer={canManageServer}
+                    selectedIds={selectedIds}
+                    onToggle={toggleServer}
+                />
             </div>
 
             <div className="form-group">
@@ -172,6 +202,103 @@ export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer
                     <input type="checkbox" checked={pinSubnet} onChange={(e) => setPinSubnet(e.target.checked)} />
                     <span>
                         Pin <code>{fabric.subnet}</code> as preferred distributed subnet on assigned nodes
+                    </span>
+                </label>
+            </div>
+
+            <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 'normal' }}>
+                    <input type="checkbox" checked={autoMerge} onChange={(e) => setAutoMerge(e.target.checked)} />
+                    <span>
+                        Auto-merge future unassigned nodes joining this network fabric (same subnet &amp; NAT/site)
+                    </span>
+                </label>
+            </div>
+        </Form>
+    );
+}
+
+export function MergeFabricNodesModal({ fabric, serversById, canManageServer, onMerged }) {
+    const existingPools = fabric.pools || [];
+    const [targetPoolId, setTargetPoolId] = useState(() => (existingPools[0] ? String(existingPools[0].id) : ''));
+    const targetPool = existingPools.find((p) => String(p.id) === String(targetPoolId)) || existingPools[0];
+
+    const defaultSelectableIds = useMemo(
+        () =>
+            (fabric.members || [])
+                .filter((member) => {
+                    const srv = serversById.get(member.server_id);
+                    if (!srv || !canManageServer(srv)) return false;
+                    const existingPool = srv.pool_name || member.pool_name;
+                    return !existingPool;
+                })
+                .map((m) => m.server_id),
+        [fabric, serversById, canManageServer],
+    );
+
+    const [selectedIds, setSelectedIds] = useState(defaultSelectableIds);
+    const [pinSubnet, setPinSubnet] = useState(() => Boolean(fabric.distributed_ready));
+
+    const toggleServer = (id) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    };
+
+    const submit = async () => {
+        if (!targetPool) return;
+        const payload = { server_ids: selectedIds };
+        if (pinSubnet && fabric.subnet) {
+            payload.preferred_subnet = fabric.subnet;
+        }
+        onMerged(await pools.assignNodes(targetPool.id, payload));
+    };
+
+    return (
+        <Form
+            title={`MERGE NODES INTO EXISTING POOL (${fabric.subnet})`}
+            onSubmit={submit}
+            submitLabel={`MERGE ${selectedIds.length} NODE${selectedIds.length === 1 ? '' : 'S'}`}
+            disabled={!targetPool || selectedIds.length === 0}
+        >
+            {existingPools.length > 1 ? (
+                <div className="form-group">
+                    <label htmlFor="merge-target-pool">TARGET COMPUTE POOL</label>
+                    <select
+                        id="merge-target-pool"
+                        className="xg-input"
+                        value={targetPoolId}
+                        onChange={(e) => setTargetPoolId(e.target.value)}
+                    >
+                        {existingPools.map((p) => (
+                            <option key={p.id} value={String(p.id)}>
+                                {p.name} ({p.member_count} node{p.member_count === 1 ? '' : 's'})
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            ) : (
+                <p className="xg-help" style={{ marginTop: 0 }}>
+                    Target Compute Pool: <strong>{targetPool?.name}</strong> ({targetPool?.member_count || 0} existing member
+                    {targetPool?.member_count === 1 ? '' : 's'}).
+                </p>
+            )}
+
+            <div className="form-group">
+                <label>NODES IN {fabric.subnet}</label>
+                <FabricNodesChecklist
+                    members={fabric.members || []}
+                    serversById={serversById}
+                    canManageServer={canManageServer}
+                    selectedIds={selectedIds}
+                    onToggle={toggleServer}
+                    targetPoolName={targetPool?.name}
+                />
+            </div>
+
+            <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 'normal' }}>
+                    <input type="checkbox" checked={pinSubnet} onChange={(e) => setPinSubnet(e.target.checked)} />
+                    <span>
+                        Pin <code>{fabric.subnet}</code> as preferred distributed subnet on merged nodes
                     </span>
                 </label>
             </div>

@@ -118,6 +118,7 @@ const columns = [
     { label: 'Name', value: (pool) => pool.name },
     { label: 'Workload', value: (pool) => pool.workload_kind },
     { label: 'Region', value: (pool) => pool.region },
+    { label: 'Nodes', value: (pool) => (pool.server_ids || []).length },
     {
         label: 'Access',
         value: (pool) => pool.access_policy,
@@ -152,6 +153,7 @@ const PoolsDashboard = () => {
                     ['Description', pool.description || '-'],
                     ['Workload', pool.workload_kind],
                     ['Region', pool.region],
+                    ['Assigned nodes', (pool.server_ids || []).length ? `${pool.server_ids.length} (IDs: ${pool.server_ids.join(', ')})` : '0'],
                     ['Labels', labelsToText(pool.labels) || '-'],
                     ['Taints', pool.taints?.length ? JSON.stringify(pool.taints) : '-'],
                     ['Owner', pool.owner_id != null ? `user #${pool.owner_id}` : 'platform'],

@@ -13,6 +13,7 @@ import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
+import { CreatePoolFromFabricModal } from './CreatePoolFromFabricModal';
 import { ServerCapabilitiesChecklist, ServerCapabilitiesModal } from './ServerCapabilitiesEditor';
 import { ServerInterfacesTable, ServerNetworksPanel } from './ServerNetworksPanel';
 
@@ -443,6 +444,20 @@ const ServersDashboard = () => {
             const srv = serversById.get(id);
             return srv ? owns(srv) : false;
         });
+    const canManageAny = (serverIds) =>
+        Array.isArray(serverIds) &&
+        serverIds.some((id) => {
+            const srv = serversById.get(id);
+            return srv ? owns(srv) : false;
+        });
+
+    const reloadNetworks = async () => {
+        try {
+            setNetworksData(await servers.networks());
+        } catch {
+            // Non-fatal
+        }
+    };
 
     const handleSelectSubnet = run(async (serverIds, subnet) => {
         setNetworkBusy(true);
@@ -498,6 +513,8 @@ const ServersDashboard = () => {
                   public_ip: polled.public_ip,
                   network_interfaces: polled.network_interfaces,
                   preferred_subnet: polled.preferred_subnet,
+                  pool_id: polled.pool_id,
+                  pool_name: polled.pool_name,
               }
             : server;
         return (
@@ -533,6 +550,21 @@ const ServersDashboard = () => {
                                     </button>
                                 )}
                             </span>,
+                        ],
+                        [
+                            'Compute pool',
+                            liveServer.pool_name ? (
+                                <button
+                                    type="button"
+                                    className="xg-btn xg-btn--ghost"
+                                    style={{ padding: '0.1rem 0.45rem', fontSize: '0.8rem' }}
+                                    onClick={() => openTab('pools', liveServer.pool_id)}
+                                >
+                                    {liveServer.pool_name}
+                                </button>
+                            ) : (
+                                '-'
+                            ),
                         ],
                         ['Site', liveServer.site],
                         ['Address', liveServer.address || '-'],
@@ -572,8 +604,10 @@ const ServersDashboard = () => {
                     selectedId={selectedId}
                     onSelect={select}
                     onSelectSubnet={handleSelectSubnet}
+                    onCreatePoolFromFabric={(fabric) => open('create_pool_fabric', fabric)}
                     busy={networkBusy}
                     canManageAll={canManageAll}
+                    canManageAny={canManageAny}
                 />
             )}
             <ResourceList
@@ -630,6 +664,19 @@ const ServersDashboard = () => {
                                 setProvisionTick((n) => n + 1);
                                 select(modal.item.id);
                                 close();
+                            }}
+                        />
+                    )}
+                    {modal.type === 'create_pool_fabric' && (
+                        <CreatePoolFromFabricModal
+                            fabric={modal.item}
+                            serversById={serversById}
+                            canManageServer={owns}
+                            onCreated={(pool) => {
+                                close();
+                                list.refresh();
+                                reloadNetworks();
+                                openTab('pools', pool.id);
                             }}
                         />
                     )}

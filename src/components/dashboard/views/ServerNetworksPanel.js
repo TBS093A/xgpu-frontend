@@ -81,8 +81,10 @@ export function ServerNetworksPanel({
     selectedId,
     onSelect,
     onSelectSubnet,
+    onCreatePoolFromFabric,
     busy,
     canManageAll,
+    canManageAny,
 }) {
     if (!networksData) return null;
     const fabrics = networksData.fabrics || [];
@@ -130,6 +132,10 @@ export function ServerNetworksPanel({
                         fabric.distributed_ready &&
                         !fabric.is_active_for_distributed &&
                         canManageAll(loc.server_ids);
+                    const canCreatePool =
+                        Boolean(onCreatePoolFromFabric) &&
+                        (canManageAny ? canManageAny(fabric.server_ids) : canManageAll(fabric.server_ids));
+                    const poolNames = fabric.pool_names || [];
                     return (
                         <article key={fabric.id} className="xg-card" style={{ padding: '0.85rem 1rem' }}>
                             <div
@@ -147,6 +153,11 @@ export function ServerNetworksPanel({
                                         <span className="xg-badge xg-badge--plain">
                                             {formatInterfaceKind(fabric.kind)} · {formatLinkSpeed(fabric.min_speed_mbps)}
                                         </span>
+                                        {poolNames.map((pname) => (
+                                            <span key={pname} className="xg-badge xg-badge--plain" title="Assigned Compute Pool">
+                                                pool: {pname}
+                                            </span>
+                                        ))}
                                     </div>
                                     <div className="xg-help" style={{ marginTop: '0.2rem' }}>
                                         Site: <code>{fabric.site}</code>
@@ -172,17 +183,31 @@ export function ServerNetworksPanel({
                                             {fabric.online_count}/{fabric.total_count} online
                                         </span>
                                     )}
-                                    {canSwitch && (
-                                        <button
-                                            type="button"
-                                            className="xg-btn xg-btn--ghost"
-                                            style={{ fontSize: '0.78rem', padding: '0.2rem 0.5rem' }}
-                                            disabled={busy}
-                                            onClick={() => onSelectSubnet(loc.server_ids, fabric.subnet)}
-                                        >
-                                            Use for distributed
-                                        </button>
-                                    )}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                        {canSwitch && (
+                                            <button
+                                                type="button"
+                                                className="xg-btn xg-btn--ghost"
+                                                style={{ fontSize: '0.78rem', padding: '0.2rem 0.5rem' }}
+                                                disabled={busy}
+                                                onClick={() => onSelectSubnet(loc.server_ids, fabric.subnet)}
+                                            >
+                                                Use for distributed
+                                            </button>
+                                        )}
+                                        {canCreatePool && (
+                                            <button
+                                                type="button"
+                                                className="xg-btn xg-btn--ghost"
+                                                style={{ fontSize: '0.78rem', padding: '0.2rem 0.5rem' }}
+                                                disabled={busy}
+                                                onClick={() => onCreatePoolFromFabric(fabric)}
+                                                data-testid={`create-pool-fabric-${fabric.subnet}`}
+                                            >
+                                                + Create Compute Pool
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
 
@@ -214,6 +239,11 @@ export function ServerNetworksPanel({
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                                                     <strong>{member.server_name}</strong>
                                                     <StatusText status={full?.status || member.status} />
+                                                    {(full?.pool_name || member.pool_name) && (
+                                                        <span className="xg-badge xg-badge--plain" style={{ fontSize: '0.7rem' }}>
+                                                            {full?.pool_name || member.pool_name}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="xg-help" style={{ fontSize: '0.8rem' }}>
                                                     <code>{member.ip}</code> ({member.interface}, {formatLinkSpeed(member.speed_mbps)})

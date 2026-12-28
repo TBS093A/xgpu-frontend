@@ -13,7 +13,7 @@ import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
-import { CreatePoolFromFabricModal } from './CreatePoolFromFabricModal';
+import { CreatePoolFromFabricModal, MergeFabricNodesModal } from './CreatePoolFromFabricModal';
 import { ServerCapabilitiesChecklist, ServerCapabilitiesModal } from './ServerCapabilitiesEditor';
 import { ServerInterfacesTable, ServerNetworksPanel } from './ServerNetworksPanel';
 
@@ -605,6 +605,7 @@ const ServersDashboard = () => {
                     onSelect={select}
                     onSelectSubnet={handleSelectSubnet}
                     onCreatePoolFromFabric={(fabric) => open('create_pool_fabric', fabric)}
+                    onMergeIntoPool={(fabric) => open('merge_pool_fabric', fabric)}
                     busy={networkBusy}
                     canManageAll={canManageAll}
                     canManageAny={canManageAny}
@@ -677,6 +678,18 @@ const ServersDashboard = () => {
                                 list.refresh();
                                 reloadNetworks();
                                 openTab('pools', pool.id);
+                            }}
+                        />
+                    )}
+                    {modal.type === 'merge_pool_fabric' && (
+                        <MergeFabricNodesModal
+                            fabric={modal.item}
+                            serversById={serversById}
+                            canManageServer={owns}
+                            onMerged={() => {
+                                close();
+                                list.refresh();
+                                reloadNetworks();
                             }}
                         />
                     )}

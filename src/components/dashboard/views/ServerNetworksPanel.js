@@ -82,6 +82,7 @@ export function ServerNetworksPanel({
     onSelect,
     onSelectSubnet,
     onCreatePoolFromFabric,
+    onMergeIntoPool,
     busy,
     canManageAll,
     canManageAny,
@@ -136,6 +137,13 @@ export function ServerNetworksPanel({
                         Boolean(onCreatePoolFromFabric) &&
                         (canManageAny ? canManageAny(fabric.server_ids) : canManageAll(fabric.server_ids));
                     const poolNames = fabric.pool_names || [];
+                    const fabricPools = fabric.pools || [];
+                    const unassignedIds = fabric.unassigned_server_ids || [];
+                    const canMergeNewNodes =
+                        Boolean(onMergeIntoPool) &&
+                        fabricPools.length > 0 &&
+                        unassignedIds.length > 0 &&
+                        (canManageAny ? canManageAny(unassignedIds) : canManageAll(unassignedIds));
                     return (
                         <article key={fabric.id} className="xg-card" style={{ padding: '0.85rem 1rem' }}>
                             <div
@@ -193,6 +201,19 @@ export function ServerNetworksPanel({
                                                 onClick={() => onSelectSubnet(loc.server_ids, fabric.subnet)}
                                             >
                                                 Use for distributed
+                                            </button>
+                                        )}
+                                        {canMergeNewNodes && (
+                                            <button
+                                                type="button"
+                                                className="xg-btn xg-btn--primary"
+                                                style={{ fontSize: '0.78rem', padding: '0.2rem 0.55rem' }}
+                                                disabled={busy}
+                                                onClick={() => onMergeIntoPool(fabric)}
+                                                data-testid={`merge-pool-fabric-${fabric.subnet}`}
+                                            >
+                                                Merge {unassignedIds.length} new node{unassignedIds.length === 1 ? '' : 's'} into{' '}
+                                                {fabricPools.length === 1 ? fabricPools[0].name : 'pool'}
                                             </button>
                                         )}
                                         {canCreatePool && (

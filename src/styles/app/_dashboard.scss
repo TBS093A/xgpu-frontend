@@ -1099,3 +1099,59 @@
         color: $xg-text-muted;
     }
 }
+
+// --- AI model taxonomy tabs & tags ----------------------------------------------------------------------------
+
+.model-taxonomy-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $xg-space-2;
+    margin-bottom: $xg-space-3;
+
+    &__pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border: 1px solid $xg-border;
+        border-radius: 999px;
+        background: $xg-surface-raised;
+        color: $xg-text-muted;
+        font-size: $xg-text-xs;
+        font-weight: 500;
+        cursor: pointer;
+        transition: border-color $xg-duration-fast $xg-ease, color $xg-duration-fast $xg-ease,
+            background $xg-duration-fast $xg-ease;
+
+        &:hover {
+            border-color: $xg-border-brand;
+            color: $xg-text;
+        }
+
+        &.is-active {
+            border-color: $xg-border-brand;
+            background: rgba($xg-accent-bright, 0.16);
+            color: $xg-accent-bright;
+            font-weight: 600;
+        }
+    }
+
+    &__count {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: $xg-surface-sunken;
+        color: $xg-text-subtle;
+        font-size: 11px;
+    }
+
+    &__pill.is-active &__count {
+        background: rgba($xg-accent-bright, 0.2);
+        color: $xg-accent-bright;
+    }
+}
+
+.model-tags-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}

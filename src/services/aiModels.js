@@ -17,11 +17,19 @@ export const aiModels = {
     },
 
     /** Create the model and upload its first files. */
-    async createWithFiles({ name, is_public, files }, onProgress) {
-        const model = await resource.create({ name, is_public });
+    async createWithFiles({ name, is_public, architecture, task, files }, onProgress) {
+        const model = await resource.create({
+            name,
+            is_public,
+            ...(architecture ? { architecture } : {}),
+            ...(task ? { task } : {}),
+        });
         if (files.length) await aiModels.uploadFiles(model, files, onProgress);
         return model;
     },
+
+    /** Canonical AI model architecture families & task categories with live counts. */
+    taxonomy: (params = {}) => client.get('/ai/models/taxonomy', { params }).then(data),
 
     /** Search models live on Hugging Face Hub (optional X-HF-Token header for private repos). */
     searchHuggingFace: ({ q = '', task = '', limit = 12, hfToken = '' } = {}) =>

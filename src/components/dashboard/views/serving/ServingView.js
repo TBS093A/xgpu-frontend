@@ -8,6 +8,7 @@ import { ResourceList } from '../../../ResourceList';
 import { Badge, DetailRows, Modal, Tabs, confirmed } from '../../../ui';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { deleteAction, useActionRunner, useCanManage, useModal } from '../../common';
+import { OpenAiApiKeysPanel } from './OpenAiApiKeysPanel';
 import { ReplicaLoadingPanel } from './ReplicaLoadingPanel';
 import { BenchmarkPanel } from './BenchmarkPanel';
 import { EndpointForm, RevisionForm, TrafficForm } from './ServingForms';
@@ -229,6 +230,7 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
         { id: 'overview', label: 'Overview' },
         { id: 'revisions', label: 'Revisions', count: endpoint.revisions?.length || 0 },
         { id: 'try', label: 'Try it' },
+        { id: 'api', label: 'API & Keys' },
         { id: 'benchmark', label: 'Stress test' },
     ];
     return (
@@ -269,6 +271,7 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
             )}
             {tab === 'revisions' && <Revisions endpoint={endpoint} canManage={canManage} onChanged={onChanged} run={run} />}
             {tab === 'try' && <TryItPanel endpoint={endpoint} />}
+            {tab === 'api' && <OpenAiApiKeysPanel endpoint={endpoint} canManage={canManage} />}
             {tab === 'benchmark' && <BenchmarkPanel endpoint={endpoint} onDone={onChanged} />}
         </>
     );

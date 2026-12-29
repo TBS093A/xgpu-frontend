@@ -46,7 +46,20 @@ const columns = [
             );
         },
     },
-    { label: 'Progress', value: (job) => job.progress, render: (job) => <ProgressBar value={job.progress} /> },
+    {
+        label: 'Progress',
+        value: (job) => job.progress,
+        render: (job) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <ProgressBar value={job.progress} />
+                {job.stage && (
+                    <span className="xg-help" style={{ fontSize: '0.75rem' }} title={job.stage}>
+                        {job.stage}
+                    </span>
+                )}
+            </div>
+        ),
+    },
     { label: 'Created', value: (job) => formatDate(job.created_at) },
 ];
 

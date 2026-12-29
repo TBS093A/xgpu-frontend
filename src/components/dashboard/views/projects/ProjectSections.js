@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { projects, secrets } from '../../../../services';
 import { useAsync } from '../../../../hooks/useAsync';
-import { formatDate } from '../../../../utils/format';
+import { formatBytes, formatDate } from '../../../../utils/format';
 import { AsyncTable } from '../../../DataTable';
 import { AsyncContent, Badge, DetailRows, Meter, Message, Modal, SecretReveal, confirmed, errorText } from '../../../ui';
 import { TokenForm } from '../../TokenForm';
@@ -19,49 +19,132 @@ const QUOTA_ROWS = [
 
 const ROLE_TONES = { OWNER: 'success', ADMIN: 'info', MEMBER: 'neutral', VIEWER: 'neutral' };
 
-export function QuotasSection({ project, canManage }) {
+export function QuotasSection({ project, canManage, onProjectChanged }) {
     const quota = useAsync(() => projects.quotas(project.id), [project.id]);
+    const toGb = (bytes) => (bytes != null ? String(Math.round((bytes / 1024 ** 3) * 100) / 100) : '');
+    const [softGb, setSoftGb] = useState(toGb(project.storage_soft_quota_bytes));
+    const [hardGb, setHardGb] = useState(toGb(project.storage_hard_quota_bytes));
+    const [savingStorage, setSavingStorage] = useState(false);
+    const [storageMsg, setStorageMsg] = useState(null);
+    const [storageErr, setStorageErr] = useState(null);
+
+    const saveStorageQuota = async (e) => {
+        e.preventDefault();
+        setSavingStorage(true);
+        setStorageMsg(null);
+        setStorageErr(null);
+        try {
+            const parseGb = (v) => (String(v).trim() === '' ? null : Math.round(Number(v) * 1024 ** 3));
+            const updated = await projects.setStorageQuota(project.id, {
+                storage_soft_quota_bytes: parseGb(softGb),
+                storage_hard_quota_bytes: parseGb(hardGb),
+            });
+            setStorageMsg('Storage quota saved');
+            if (onProjectChanged) onProjectChanged(updated);
+        } catch (err) {
+            setStorageErr(errorText(err));
+        } finally {
+            setSavingStorage(false);
+        }
+    };
+
     return (
-        <AsyncContent state={quota} onRetry={quota.reload}>
-            {(data) => (
-                <>
-                    <div className="quota-list">
-                        {QUOTA_ROWS.map(([key, label, format]) => {
-                            // used: what running work holds now; reserved: admitted jobs still waiting to start
-                            const used = Number(data.used?.[key] || 0);
-                            const reserved = Number(data.reserved?.[key] || 0);
-                            const limit = data.limit?.[key];
-                            const unlimited = limit == null;
-                            // the backend says what counts against the limit: limit - available
-                            const counted = unlimited ? 0 : Number(limit) - Number(data.available?.[key] ?? limit);
-                            return (
-                                <div key={key} className="quota-item">
-                                    <div className="quota-item__head">
-                                        <span>{label}</span>
-                                        <span>
-                                            <strong>{format(used)}</strong> / {unlimited ? 'no limit' : format(limit)}
-                                        </span>
+        <>
+            <AsyncContent state={quota} onRetry={quota.reload}>
+                {(data) => (
+                    <>
+                        <div className="quota-list">
+                            {QUOTA_ROWS.map(([key, label, format]) => {
+                                // used: what running work holds now; reserved: admitted jobs still waiting to start
+                                const used = Number(data.used?.[key] || 0);
+                                const reserved = Number(data.reserved?.[key] || 0);
+                                const limit = data.limit?.[key];
+                                const unlimited = limit == null;
+                                // the backend says what counts against the limit: limit - available
+                                const counted = unlimited ? 0 : Number(limit) - Number(data.available?.[key] ?? limit);
+                                return (
+                                    <div key={key} className="quota-item">
+                                        <div className="quota-item__head">
+                                            <span>{label}</span>
+                                            <span>
+                                                <strong>{format(used)}</strong> / {unlimited ? 'no limit' : format(limit)}
+                                            </span>
+                                        </div>
+                                        {!unlimited && <Meter value={counted} max={Number(limit)} label={`${label} used`} />}
+                                        {reserved > 0 && <span className="xg-help">+{format(reserved)} reserved by jobs waiting to start</span>}
                                     </div>
-                                    {!unlimited && <Meter value={counted} max={Number(limit)} label={`${label} used`} />}
-                                    {reserved > 0 && <span className="xg-help">+{format(reserved)} reserved by jobs waiting to start</span>}
-                                </div>
-                            );
-                        })}
-                    </div>
-                    <p className="xg-help">
-                        {quotaConfigured(data)
-                            ? `Guaranteed GPUs: ${data.guaranteed_min_gpus} · when a limit is lowered: ${data.limit_reduction_policy}`
-                            : 'No quota is set for this project, so its jobs have no limits.'}
-                    </p>
-                    {canManage && (
-                        <>
-                            <h4>{quotaConfigured(data) ? 'Change limits' : 'Set limits'}</h4>
-                            <QuotaForm key={JSON.stringify(data.limit)} projectId={project.id} quota={data} onSaved={quota.setData} />
-                        </>
-                    )}
-                </>
+                                );
+                            })}
+                        </div>
+                        <p className="xg-help">
+                            {quotaConfigured(data)
+                                ? `Guaranteed GPUs: ${data.guaranteed_min_gpus} · when a limit is lowered: ${data.limit_reduction_policy}`
+                                : 'No quota is set for this project, so its jobs have no limits.'}
+                        </p>
+                        {canManage && (
+                            <>
+                                <h4>{quotaConfigured(data) ? 'Change limits' : 'Set limits'}</h4>
+                                <QuotaForm key={JSON.stringify(data.limit)} projectId={project.id} quota={data} onSaved={quota.setData} />
+                            </>
+                        )}
+                    </>
+                )}
+            </AsyncContent>
+
+            <hr style={{ margin: '1rem 0', opacity: 0.2 }} />
+            <h4>Storage quota</h4>
+            <p className="xg-help">
+                Soft limit triggers a warning banner in storage dashboards; hard limit blocks new model/dataset uploads
+                (HTTP 507) until space is freed. Leave empty for unlimited.
+                {(project.storage_soft_quota_bytes != null || project.storage_hard_quota_bytes != null) && (
+                    <>
+                        {' '}
+                        Current: soft{' '}
+                        <strong>
+                            {project.storage_soft_quota_bytes != null ? formatBytes(project.storage_soft_quota_bytes) : 'none'}
+                        </strong>
+                        , hard{' '}
+                        <strong>
+                            {project.storage_hard_quota_bytes != null ? formatBytes(project.storage_hard_quota_bytes) : 'none'}
+                        </strong>
+                        .
+                    </>
+                )}
+            </p>
+            {canManage && (
+                <form onSubmit={saveStorageQuota} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span className="xg-help">Soft limit (GB)</span>
+                        <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={softGb}
+                            onChange={(e) => setSoftGb(e.target.value)}
+                            placeholder="e.g. 20"
+                            style={{ width: 130 }}
+                        />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span className="xg-help">Hard limit (GB)</span>
+                        <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={hardGb}
+                            onChange={(e) => setHardGb(e.target.value)}
+                            placeholder="e.g. 25"
+                            style={{ width: 130 }}
+                        />
+                    </label>
+                    <button type="submit" className="primary-button" disabled={savingStorage}>
+                        {savingStorage ? 'Saving…' : 'Save storage quota'}
+                    </button>
+                </form>
             )}
-        </AsyncContent>
+            {storageMsg && <Message type="success">{storageMsg}</Message>}
+            {storageErr && <Message type="error">{storageErr}</Message>}
+        </>
     );
 }
 

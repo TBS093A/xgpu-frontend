@@ -49,6 +49,8 @@ export const organizations = {
     ...createListResource('/organizations'),
     /** The dashboard of one organization: its groups, projects, members, nodes, jobs and spend. */
     overview: (id) => client.get(`/organizations/${encodeURIComponent(id)}/overview`).then(data),
+    /** Set or clear soft/hard storage quotas (bytes) for an organization. */
+    setStorageQuota: (id, body) => client.patch(`/organizations/${encodeURIComponent(id)}/quota`, body).then(data),
 };
 
 const projectPath = (id) => `/projects/${encodeURIComponent(id)}`;
@@ -82,6 +84,8 @@ export const projects = {
 
     quotas: (id) => client.get(`${projectPath(id)}/quotas`).then(data),
     setQuotas: (id, body) => client.put(`${projectPath(id)}/quotas`, body).then(data),
+    /** Set or clear soft/hard storage quotas (bytes) for a project. */
+    setStorageQuota: (id, body) => client.patch(`${projectPath(id)}/quota`, body).then(data),
 
     setBudget: (id, body) => client.put(`${projectPath(id)}/budget`, body).then(data),
     evaluateBudget: (id) => client.post(`${projectPath(id)}/budget/evaluate`).then(data),

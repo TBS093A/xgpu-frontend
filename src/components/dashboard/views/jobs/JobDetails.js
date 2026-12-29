@@ -139,6 +139,11 @@ function TaskRow({ jobId, task, checked }) {
                     </div>
                     <span>{formatPercent(task.progress)}</span>
                 </div>
+                {latest?.stage && (
+                    <div className="xg-help" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                        <i className="fas fa-spinner" aria-hidden="true" /> {latest.stage}
+                    </div>
+                )}
                 {task.error && <div className="task-error">{task.error}</div>}
                 {task.log?.length > 0 && <pre className="code-block task-log">{task.log.join('\n')}</pre>}
                 <FullLog jobId={jobId} task={task} />

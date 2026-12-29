@@ -5,6 +5,7 @@ import ServersDashboard from './views/ServersView';
 import PoolsDashboard from './views/PoolsView';
 import PluginsDashboard from './views/plugins/PluginsView';
 import JobsDashboard from './views/jobs/JobsView';
+import PipelinesDashboard from './views/pipelines/PipelinesView';
 import SweepsDashboard from './views/sweeps/SweepsView';
 import ServingDashboard from './views/serving/ServingView';
 import ThreeDModelsDashboard from './views/Models3dView';
@@ -70,6 +71,13 @@ export const MENU = [
                 label: 'Jobs',
                 lead: 'Every workload split into tasks, scheduled on the nodes and checked on a second one.',
                 component: JobsDashboard,
+            },
+            {
+                view: 'pipelines',
+                icon: 'fa-diagram-project',
+                label: 'Pipelines',
+                lead: 'Multi-step linear & DAG workflows: Blender Render → Video, LoRA → GGUF Quantize, Photogrammetry.',
+                component: PipelinesDashboard,
             },
             {
                 view: 'sweeps',

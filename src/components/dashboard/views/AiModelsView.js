@@ -33,6 +33,13 @@ const HF_TASK_OPTIONS = [
     { value: 'text-classification', label: 'Text classification' },
 ];
 
+const HF_GGUF_PRESETS = [
+    { label: 'All files', pattern: '' },
+    { label: 'GGUF Q4_K_M (Fastest · 4-bit)', pattern: '*q4_k_m.gguf' },
+    { label: 'GGUF Q5_K_M (Balanced · 5-bit)', pattern: '*q5_k_m.gguf' },
+    { label: 'GGUF Q8_0 (Near-lossless · 8-bit)', pattern: '*q8_0.gguf' },
+];
+
 const NEW_MODEL_TABS = [
     { id: 'upload', label: 'Upload Files' },
     { id: 'huggingface', label: 'Pull from Hugging Face' },
@@ -260,6 +267,29 @@ function PullHuggingFacePanel({ onPulled }) {
                     >
                         View on HF <i className="fas fa-arrow-up-right-from-square" aria-hidden="true" />
                     </a>
+                </div>
+            )}
+
+            {activeRepoId && (activeRepoId.toLowerCase().includes('gguf') || allowPatterns.toLowerCase().includes('gguf')) && (
+                <div style={{ margin: '10px 0', padding: '8px 10px', borderRadius: 8, background: 'rgba(56,189,248,0.06)', border: '1px solid rgba(56,189,248,0.22)' }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: 6 }}>
+                        GGUF Quantization Filter (for high-speed llama-cpp runtime)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {HF_GGUF_PRESETS.map((preset) => {
+                            const active = allowPatterns.trim().toLowerCase() === preset.pattern;
+                            return (
+                                <button
+                                    key={preset.label}
+                                    type="button"
+                                    className={`xg-btn xg-btn--sm ${active ? 'xg-btn--primary' : 'xg-btn--secondary'}`}
+                                    onClick={() => setAllowPatterns(preset.pattern)}
+                                >
+                                    {preset.label}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
             )}
 

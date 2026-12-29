@@ -21,12 +21,13 @@ const STATUS_POLL_MS = 10000;
 const ACTIVE_PROVISION_STATUSES = new Set(['PENDING', 'RUNNING']);
 const PROVISION_KINDS = [
     { value: 'python_runtime', label: 'Python AI runtime (uv + torch + packages)' },
-    { value: 'install_tools', label: 'Install host tools (Blender / FFmpeg)' },
+    { value: 'install_tools', label: 'Install host tools (llama.cpp / Blender / FFmpeg)' },
     { value: 'docker_image', label: 'Pre-pull Docker workload image' },
-    { value: 'verify_tools', label: 'Verify native tools (blender / ffmpeg / python)' },
+    { value: 'verify_tools', label: 'Verify native tools (llama-server / blender / ffmpeg / python)' },
 ];
 
 const INSTALLABLE_TOOLS = [
+    { value: 'llama-cpp', label: 'llama.cpp (llama-server CUDA)', hint: 'High-speed GGUF LLM runtime: 150–250+ tok/s, FlashAttention & continuous batching (Windows & Linux)' },
     { value: 'blender', label: 'Blender 4.2 LTS', hint: 'Enables blender-render & blender-synthetic (Windows & Linux)' },
     { value: 'ffmpeg', label: 'FFmpeg (GPL + NVENC)', hint: 'Enables video-encode (Windows & Linux)' },
 ];
@@ -48,7 +49,7 @@ function ProvisionServerForm({ server, onProvisioned }) {
         tools: 'blender, ffmpeg, python',
     });
     const { values } = form;
-    const [installTools, setInstallTools] = useState(['blender', 'ffmpeg']);
+    const [installTools, setInstallTools] = useState(['llama-cpp']);
 
     const toggleInstallTool = (tool) => {
         setInstallTools((prev) => (prev.includes(tool) ? prev.filter((item) => item !== tool) : [...prev, tool]));

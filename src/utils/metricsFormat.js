@@ -36,9 +36,16 @@ export const METRIC_META = {
     eval_loss: { label: 'Eval Loss', short: 'Eval Loss', unit: '', decimals: 4, higherIsBetter: false },
     learning_rate: { label: 'Learning Rate', short: 'LR', unit: '', decimals: 6 },
     grad_norm: { label: 'Gradient Norm', short: 'Grad Norm', unit: '', decimals: 4 },
+    parallel_slots: { label: 'Parallel Slots', short: 'Slots', unit: '', decimals: 0 },
+    context_length: { label: 'Context Length', short: 'Ctx', unit: 'tok', decimals: 0 },
+    kv_cache_quant: { label: 'KV Cache Quant', short: 'KV Quant', unit: '' },
+    compile_model: { label: 'Torch Compile', short: 'Compile', unit: '' },
 };
 
-const ACRONYMS = new Set(['gpu', 'vram', 'cpu', 'ram', 'ttft', 'itl', 'tp', 'pp', 'ddp', 'id', 'ip', 'ms', 'mb', 'gb', 'lr', 'ai', 'llm', 'p50', 'p95', 'p99']);
+const ACRONYMS = new Set([
+    'gpu', 'vram', 'cpu', 'ram', 'ttft', 'itl', 'tp', 'pp', 'ddp', 'id', 'ip',
+    'ms', 'mb', 'gb', 'lr', 'ai', 'llm', 'gguf', 'kv', 'cuda', 'p50', 'p95', 'p99',
+]);
 
 /** Convert any raw snake_case / kebab-case key into a clean Title Case label without underscores. */
 export function humanizeKey(key) {
@@ -98,19 +105,56 @@ export function formatMetricValue(name, rawValue, { compact = false } = {}) {
 export function describeRunHardware(run) {
     const p = run?.params || {};
     if (Array.isArray(p.node_gpus) && p.node_gpus.length) {
-        const nodes = p.node_gpus.map((entry) => entry.node).filter(Boolean);
-        const gpus = [...new Set(p.node_gpus.map((entry) => entry.gpu).filter(Boolean))];
+        const nodeGpus = p.node_gpus.map((entry) => ({
+            node: entry.node,
+            gpu: entry.gpu,
+            poolId: entry.pool_id ?? null,
+            poolName: entry.pool_name || null,
+        }));
+        const nodes = nodeGpus.map((entry) => entry.node).filter(Boolean);
+        const gpus = [...new Set(nodeGpus.map((entry) => entry.gpu).filter(Boolean))];
+        const computePools = Array.isArray(p.compute_pools)
+            ? p.compute_pools.filter(Boolean)
+            : [...new Set(nodeGpus.map((entry) => entry.poolName).filter(Boolean))];
+        const hasUnpooled = nodeGpus.some((entry) => !entry.poolName);
+        const isMultiHost = nodeGpus.length > 1;
+        const isCrossPool =
+            Boolean(p.is_cross_pool) ||
+            computePools.length > 1 ||
+            (computePools.length === 1 && hasUnpooled && isMultiHost);
+        const key =
+            p.hardware_group ||
+            `${isCrossPool ? 'cross' : computePools[0] || 'unpooled'}|${nodeGpus.map((e) => `${e.node}|${e.gpu}`).join('+')}`;
         return {
-            key: p.hardware_group || p.node_gpus.map((e) => `${e.node}|${e.gpu}`).join(' + '),
+            key,
             nodes,
             gpus,
-            label: p.hardware_group || p.node_gpus.map((e) => `${e.node} (${e.gpu})`).join(' + '),
+            nodeGpus,
+            computePools,
+            isCrossPool,
+            isMultiHost,
+            label: p.hardware_group || nodeGpus.map((e) => `${e.node} (${e.gpu})`).join(' + '),
         };
     }
     if (Array.isArray(p.executor_nodes) && p.executor_nodes.length) {
         const gpus = Array.isArray(p.gpu_cards) && p.gpu_cards.length ? p.gpu_cards : ['GPU'];
+        const computePools = Array.isArray(p.compute_pools) ? p.compute_pools.filter(Boolean) : [];
+        const isCrossPool = Boolean(p.is_cross_pool) || computePools.length > 1;
         const label = p.hardware_group || `${p.executor_nodes.join(' + ')} · ${gpus.join(' + ')}`;
-        return { key: label, nodes: p.executor_nodes, gpus, label };
+        return {
+            key: label,
+            nodes: p.executor_nodes,
+            gpus,
+            nodeGpus: p.executor_nodes.map((node, idx) => ({
+                node,
+                gpu: gpus[idx] || gpus[0] || 'GPU',
+                poolName: computePools.length === 1 ? computePools[0] : null,
+            })),
+            computePools,
+            isCrossPool,
+            isMultiHost: p.executor_nodes.length > 1,
+            label,
+        };
     }
     // Clean fallback for historical runs recorded before hardware capture
     const name = String(run?.name || '').toLowerCase();
@@ -127,6 +171,10 @@ export function describeRunHardware(run) {
             key: `multi-node|${modeLabel}`,
             nodes: ['Multi-Node Cluster (2 hosts)'],
             gpus: [modeLabel],
+            nodeGpus: [],
+            computePools: [],
+            isCrossPool: false,
+            isMultiHost: true,
             label: `Multi-Node Cluster · ${modeLabel}`,
         };
     }
@@ -135,6 +183,10 @@ export function describeRunHardware(run) {
             key: 'single|rtx-a2000',
             nodes: ['windows-desktop-001'],
             gpus: ['NVIDIA RTX A2000 6GB'],
+            nodeGpus: [{ node: 'windows-desktop-001', gpu: 'NVIDIA RTX A2000 6GB', poolName: null }],
+            computePools: [],
+            isCrossPool: false,
+            isMultiHost: false,
             label: 'windows-desktop-001 · NVIDIA RTX A2000 6GB',
         };
     }
@@ -143,6 +195,10 @@ export function describeRunHardware(run) {
             key: 'single|gtx-960m',
             nodes: ['windows-desktop-000'],
             gpus: ['NVIDIA GeForce GTX 960M 4GB'],
+            nodeGpus: [{ node: 'windows-desktop-000', gpu: 'NVIDIA GeForce GTX 960M 4GB', poolName: null }],
+            computePools: [],
+            isCrossPool: false,
+            isMultiHost: false,
             label: 'windows-desktop-000 · NVIDIA GeForce GTX 960M 4GB',
         };
     }
@@ -150,6 +206,10 @@ export function describeRunHardware(run) {
         key: 'unassigned|default',
         nodes: ['Unassigned Node'],
         gpus: [p.device || 'Default Compute'],
+        nodeGpus: [],
+        computePools: [],
+        isCrossPool: false,
+        isMultiHost: false,
         label: `Unassigned Node · ${p.device || 'Default Compute'}`,
     };
 }

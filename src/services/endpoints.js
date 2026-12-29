@@ -5,9 +5,10 @@ import { session } from './session';
 
 // InferenceServerParams of the backend (workloads/inference_server.py, endpoints/runtimes.py).
 export const SERVING_TASKS = ['text-generation', 'embeddings', 'caption', 'ocr', 'classification'];
-export const SERVING_RUNTIMES = ['simple-transformers', 'vllm', 'sglang', 'tgi', 'triton'];
+export const SERVING_RUNTIMES = ['simple-transformers', 'llama-cpp', 'vllm', 'sglang', 'tgi', 'triton'];
 export const SERVING_DEVICES = ['CUDA', 'CPU'];
 export const SERVING_QUANTIZATIONS = ['auto', 'none', '4bit', '8bit'];
+export const SERVING_KV_CACHE_QUANTS = ['q8_0', 'f16', 'q4_0'];
 export const SERVING_DEVICE_MAPS = ['auto', 'single'];
 export const SERVING_SHARDING_STRATEGIES = [
     { value: 'none', label: 'Single host (no sharding)' },

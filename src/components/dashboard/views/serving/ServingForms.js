@@ -5,6 +5,7 @@ import {
     SERVING_DEVICES,
     SERVING_DEVICE_MAPS,
     SERVING_INTERCONNECTS,
+    SERVING_KV_CACHE_QUANTS,
     SERVING_QUANTIZATIONS,
     SERVING_RUNTIMES,
     SERVING_SHARDING_STRATEGIES,
@@ -80,6 +81,11 @@ export function EndpointForm({ onCreated }) {
             device: SERVING_DEVICES[0],
             quantization: SERVING_QUANTIZATIONS[0],
             device_map: SERVING_DEVICE_MAPS[0],
+            compile_model: false,
+            parallel_slots: '4',
+            context_length: '4096',
+            kv_cache_quant: SERVING_KV_CACHE_QUANTS[0],
+            gguf_file: '',
             sharding_strategy: 'none',
             nodes: '1',
             shard_weights: 'auto',
@@ -105,7 +111,19 @@ export function EndpointForm({ onCreated }) {
                     runtime: values.runtime,
                     device: values.device,
                     ...(values.runtime === 'simple-transformers'
-                        ? { quantization: values.quantization, device_map: values.device_map }
+                        ? {
+                              quantization: values.quantization,
+                              device_map: values.device_map,
+                              compile_model: Boolean(values.compile_model),
+                          }
+                        : {}),
+                    ...(values.runtime === 'llama-cpp'
+                        ? {
+                              parallel_slots: Number(values.parallel_slots),
+                              context_length: Number(values.context_length),
+                              kv_cache_quant: values.kv_cache_quant,
+                              ...(values.gguf_file.trim() ? { gguf_file: values.gguf_file.trim() } : {}),
+                          }
                         : {}),
                     ...(values.sharding_strategy !== 'none'
                         ? {
@@ -215,11 +233,50 @@ export function EndpointForm({ onCreated }) {
                         />
                     </div>
                     <Field
+                        {...form.field('compile_model')}
+                        type="checkbox"
+                        label="Enable Static KV Cache + torch.compile (faster decode after warmup)"
+                    />
+                    <Field
                         {...form.field('python')}
                         label="PYTHON"
                         type="select"
                         options={pythonOptions}
                         help="Nodes without Docker build this Python with torch for the replica; Docker nodes use the inference image"
+                    />
+                </>
+            )}
+            {values.runtime === 'llama-cpp' && (
+                <>
+                    <div className="form-row">
+                        <Field
+                            {...form.field('parallel_slots')}
+                            label="PARALLEL SLOTS (-np)"
+                            type="number"
+                            min={1}
+                            max={32}
+                            help="Concurrent continuous-batching slots (4–8 ideal for 6–12 GB GPUs)"
+                        />
+                        <Field
+                            {...form.field('context_length')}
+                            label="CONTEXT / SLOT (-c)"
+                            type="number"
+                            min={512}
+                            max={131072}
+                            help="Context window per slot in tokens"
+                        />
+                        <Field
+                            {...form.field('kv_cache_quant')}
+                            label="KV CACHE QUANT"
+                            type="select"
+                            options={optionsOf(SERVING_KV_CACHE_QUANTS)}
+                            help="q8_0 cuts KV cache VRAM in half with FlashAttention"
+                        />
+                    </div>
+                    <Field
+                        {...form.field('gguf_file')}
+                        label="GGUF WEIGHT FILE (OPTIONAL)"
+                        placeholder="Auto-selects best Q4_K_M .gguf in the model folder"
                     />
                 </>
             )}

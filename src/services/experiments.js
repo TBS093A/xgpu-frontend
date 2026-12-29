@@ -5,7 +5,7 @@
 import client, { data } from './client';
 
 export const MODEL_STAGES = ['STAGING', 'PRODUCTION', 'ARCHIVED'];
-export const MODEL_FRAMEWORKS = ['pytorch', 'tensorflow', 'jax', 'onnx', 'transformers', 'diffusers', 'other'];
+export const MODEL_FRAMEWORKS = ['pytorch', 'llama-cpp', 'transformers', 'diffusers', 'onnx', 'tensorflow', 'jax', 'other'];
 
 const enc = encodeURIComponent;
 const experimentPath = (id) => `/experiments/v1/experiments/${enc(id)}`;
@@ -44,6 +44,8 @@ export const modelRegistry = {
     registerVersion: (familyId, body) => client.post(`/models/v1/families/${enc(familyId)}/versions`, body).then(data),
     /** body: { stage, alias?, note? } */
     promote: (versionId, body) => client.post(`/models/v1/versions/${enc(versionId)}/promote`, body).then(data),
+    /** body: { endpoint_name?, target_endpoint_id?, ai_model_id?, task, runtime, device, ... } */
+    deployVersion: (versionId, body) => client.post(`/models/v1/versions/${enc(versionId)}/deploy`, body).then(data),
     /** { model_version, source_run, base_model_version } */
     lineage: (versionId) => client.get(`/models/v1/versions/${enc(versionId)}/lineage`).then(data),
 };

@@ -13,6 +13,7 @@ import { useAsync } from '../../../hooks/useAsync';
 import { formatAgo, formatDate, parseDate } from '../../../utils/format';
 import { TokenForm } from '../TokenForm';
 import { useModal } from '../common';
+import { WebhooksSection } from './WebhooksSection';
 
 const validateEmail = validator({ email: [rules.required, rules.email], old_password: [rules.required] });
 const validatePassword = validator({
@@ -164,6 +165,7 @@ const UserSettingsDashboard = () => {
                     <ChangePasswordForm />
                 </div>
                 <AccessTokensSection />
+                <WebhooksSection />
                 <div className="settings-section">
                     <h3>Sessions</h3>
                     <p>Signed in somewhere you no longer use? End every session of this account, this one included.</p>

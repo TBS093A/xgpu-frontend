@@ -10,11 +10,11 @@ import { AsyncTable } from '../../../DataTable';
 import { Field } from '../../../forms/Field';
 import { Form, useForm } from '../../../forms/Form';
 import { ResourceList } from '../../../ResourceList';
-import { AsyncContent, Badge, CopyButton, DetailRows, EmptyState, Modal, confirmed } from '../../../ui';
+import { AsyncContent, Badge, CopyButton, DetailRows, EmptyState, Message, Modal, confirmed } from '../../../ui';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { useActionRunner, useModal } from '../../common';
 import { useProjectNames } from '../../projectOptions';
-import { ExperimentForm, RunForm } from './ExperimentForms';
+import { ExperimentForm, RegisterFromRunForm, RunForm } from './ExperimentForms';
 import { MetricChart } from './MetricChart';
 import { tagList } from './RecentWorkspace';
 
@@ -41,7 +41,15 @@ const HEADLINE_METRICS = [
     'eval_loss',
 ];
 
-const HIDDEN_PARAMS = new Set(['endpoint_id', 'executor_nodes', 'gpu_cards', 'node_gpus', 'hardware_group']);
+const HIDDEN_PARAMS = new Set([
+    'endpoint_id',
+    'executor_nodes',
+    'gpu_cards',
+    'compute_pools',
+    'is_cross_pool',
+    'node_gpus',
+    'hardware_group',
+]);
 
 const rawPairs = (object) =>
     Object.entries(object || {})
@@ -105,40 +113,103 @@ function PrettyParamsChips({ params }) {
     );
 }
 
-function MetricViewer({ run }) {
-    const names = Object.keys(run.summary_metrics || {});
-    const form = useForm({ name: names[0] || 'tokens_per_second' });
-    const [series, setSeries] = useState(null);
-    const load = async () => setSeries(await experiments.metric(run.id, form.values.name.trim()));
+function MetricViewer({ experimentId, run }) {
+    const [selectedMetric, setSelectedMetric] = useState('');
+    const seriesState = useAsync(
+        () =>
+            experiments.series(experimentId, {
+                run_ids: run.id,
+                ...(selectedMetric ? { metric: selectedMetric } : {}),
+            }),
+        [experimentId, run.id, selectedMetric],
+    );
+    const data = seriesState.data;
+    const available = data?.available_metrics || [];
+    const activeMetric = selectedMetric || data?.metric || '';
+    const runSeries = (data?.runs || [])[0];
+
     return (
         <>
             <h2>Metrics of {run.name}</h2>
-            <Form onSubmit={load} submitLabel="SHOW" className="inline-form" disabled={!form.values.name.trim()}>
-                <Field
-                    {...form.field('name')}
-                    label="METRIC"
-                    list="metric-names"
-                    help={names.length ? `Available: ${names.map(metricLabel).join(', ')}` : undefined}
-                />
-                <datalist id="metric-names">
-                    {names.map((name) => (
-                        <option key={name} value={name}>
-                            {metricLabel(name)}
-                        </option>
-                    ))}
-                </datalist>
-            </Form>
-            {series && <MetricChart series={series} metricName={series.name} />}
+            {Object.keys(run.summary_metrics || {}).length > 0 && (
+                <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: '0.78rem', opacity: 0.72, marginBottom: 6 }}>Summary Metrics</div>
+                    <PrettyMetricsChips metrics={run.summary_metrics} />
+                </div>
+            )}
+            {seriesState.loading && !data ? (
+                <p className="xg-help">Loading time-series metrics…</p>
+            ) : available.length > 0 ? (
+                <>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                        {available.map((name) => (
+                            <button
+                                key={name}
+                                type="button"
+                                className={`xg-btn xg-btn--sm ${name === activeMetric ? 'xg-btn--primary' : 'xg-btn--secondary'}`}
+                                onClick={() => setSelectedMetric(name)}
+                            >
+                                {metricLabel(name)}
+                            </button>
+                        ))}
+                    </div>
+                    {runSeries ? (
+                        <MetricChart runs={[runSeries]} metricName={activeMetric} />
+                    ) : (
+                        <p className="xg-help">No points recorded for {metricLabel(activeMetric)}.</p>
+                    )}
+                </>
+            ) : (
+                <p className="xg-help">
+                    No per-step time-series points were logged for this run. Summary metrics (if any) are shown above.
+                </p>
+            )}
         </>
     );
 }
 
 function ManifestViewer({ run }) {
-    const state = useAsync(() => experiments.manifest(run.id), [run.id]);
+    const state = useAsync(async () => {
+        try {
+            const answer = await experiments.manifest(run.id);
+            return { formal: true, payload: answer.manifest };
+        } catch (err) {
+            if (err?.response?.status === 404) {
+                return {
+                    formal: false,
+                    payload: {
+                        run_id: run.id,
+                        name: run.name,
+                        status: run.status,
+                        tags: run.tags || [],
+                        params: run.params || {},
+                        summary_metrics: run.summary_metrics || {},
+                        note: 'Legacy run recorded without a formal RunManifest; showing captured run configuration snapshot.',
+                    },
+                };
+            }
+            throw err;
+        }
+    }, [run.id]);
     return (
         <>
             <h2>Manifest of {run.name}</h2>
-            <AsyncContent state={state}>{(answer) => <pre className="code-block">{JSON.stringify(answer.manifest, null, 2)}</pre>}</AsyncContent>
+            <AsyncContent state={state}>
+                {({ formal, payload }) => {
+                    const text = JSON.stringify(payload, null, 2);
+                    return (
+                        <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                                <Badge tone={formal ? 'success' : 'warning'}>
+                                    {formal ? 'Immutable RunManifest' : 'Captured Config Snapshot'}
+                                </Badge>
+                                <CopyButton text={text} />
+                            </div>
+                            <pre className="code-block">{text}</pre>
+                        </>
+                    );
+                }}
+            </AsyncContent>
         </>
     );
 }
@@ -240,16 +311,43 @@ function HardwareGroupedRuns({ runs, openModal, openView, onClone, onDelete }) {
                     >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <i className="fas fa-microchip" aria-hidden="true" style={{ opacity: 0.78 }} />
-                            {group.nodes.map((node) => (
-                                <Badge key={node} tone="info">
-                                    Node: {node}
-                                </Badge>
-                            ))}
-                            {group.gpus.map((gpu) => (
-                                <Badge key={gpu} tone="success">
-                                    GPU: {gpu}
-                                </Badge>
-                            ))}
+                            {group.isCrossPool ? (
+                                <>
+                                    <Badge tone="warning">
+                                        Cross-Pool ({group.computePools.join(' + ') || 'Mixed'})
+                                    </Badge>
+                                    <span style={{ opacity: 0.65 }}>→</span>
+                                </>
+                            ) : group.computePools?.length === 1 ? (
+                                <>
+                                    <Badge tone="queued">Compute Pool: {group.computePools[0]}</Badge>
+                                    <span style={{ opacity: 0.65 }}>→</span>
+                                </>
+                            ) : null}
+                            {group.nodeGpus?.length > 0 ? (
+                                group.nodeGpus.map((entry, idx) => (
+                                    <React.Fragment key={`${entry.node}-${idx}`}>
+                                        <Badge tone="info">
+                                            Node: {entry.node}
+                                            {group.isCrossPool && entry.poolName ? ` [${entry.poolName}]` : ''}
+                                        </Badge>
+                                        <Badge tone="success">GPU: {entry.gpu}</Badge>
+                                    </React.Fragment>
+                                ))
+                            ) : (
+                                <>
+                                    {group.nodes.map((node) => (
+                                        <Badge key={node} tone="info">
+                                            Node: {node}
+                                        </Badge>
+                                    ))}
+                                    {group.gpus.map((gpu) => (
+                                        <Badge key={gpu} tone="success">
+                                            GPU: {gpu}
+                                        </Badge>
+                                    ))}
+                                </>
+                            )}
                         </div>
                         <span className="xg-help" style={{ margin: 0 }}>
                             {group.runs.length} test{group.runs.length === 1 ? '' : 's'}
@@ -299,6 +397,9 @@ function HardwareGroupedRuns({ runs, openModal, openView, onClone, onDelete }) {
                                             <button type="button" className="update-button" onClick={() => onClone(item)}>
                                                 Clone
                                             </button>
+                                            <button type="button" className="update-button" onClick={() => openModal('register', item)}>
+                                                Register
+                                            </button>
                                             <button type="button" className="delete-button" onClick={() => onDelete(item)}>
                                                 Delete
                                             </button>
@@ -314,12 +415,14 @@ function HardwareGroupedRuns({ runs, openModal, openView, onClone, onDelete }) {
     );
 }
 
-function ExperimentDetails({ experiment, projectName, run, onChanged }) {
+function ExperimentDetails({ experiment, projectName, onChanged }) {
     const { open: openView } = useDashboard();
     const { modal, open, close } = useModal();
+    const { notice: localNotice, run: runLocal, clear: clearNotice } = useActionRunner();
     const [tag, setTag] = useState('');
     const [chartTick, setChartTick] = useState(0);
     const [viewMode, setViewMode] = useState('auto'); // 'auto' | 'grouped' | 'table'
+    const [registeredLink, setRegisteredLink] = useState(null);
 
     const runs = useAsync(
         () => experiments.compare(experiment.id, tag ? { tag } : {}).then((answer) => answer.runs),
@@ -342,15 +445,29 @@ function ExperimentDetails({ experiment, projectName, run, onChanged }) {
         return () => window.clearInterval(timer);
     }, [hasRunning, runs.reload]);
 
-    const clone = run(async (item) => {
-        if (!confirmed(`Clone run ${item.name} with the same manifest?`)) return null;
-        const answer = await experiments.clone(item.id);
+    const clone = runLocal(async (item) => {
+        if (!confirmed(`Clone run ${item.name}?`)) return null;
+        if (item.has_manifest !== false) {
+            try {
+                const answer = await experiments.clone(item.id);
+                runs.reload();
+                onChanged();
+                return `Cloned ${item.name} with immutable manifest as run ${shortId(answer.run_id)}`;
+            } catch (err) {
+                if (err?.response?.status !== 422) throw err;
+            }
+        }
+        const cloned = await experiments.addRun(experiment.id, {
+            name: `${item.name}-clone`,
+            tags: item.tags || [],
+            params: item.params || {},
+        });
         runs.reload();
         onChanged();
-        return `Cloned ${item.name} as run ${shortId(answer.run_id)}`;
+        return `Cloned config of ${item.name} as run ${shortId(cloned.id)}`;
     });
 
-    const removeRun = run(async (item) => {
+    const removeRun = runLocal(async (item) => {
         if (!confirmed(`Delete run ${item.name} and its recorded metrics?`)) return null;
         await experiments.removeRun(item.id);
         runs.reload();
@@ -379,6 +496,20 @@ function ExperimentDetails({ experiment, projectName, run, onChanged }) {
             />
 
             <ExperimentCompareChart experimentId={experiment.id} reloadKey={chartTick} />
+
+            {localNotice && <Message kind={localNotice.kind} onClose={clearNotice}>{localNotice.text}</Message>}
+            {registeredLink && (
+                <Message kind="success" onClose={() => setRegisteredLink(null)}>
+                    Registered <strong>{registeredLink.familyName}</strong> v{registeredLink.version.version}.{' '}
+                    <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => openView('model-registry', registeredLink.familyId)}
+                    >
+                        Open in Model Registry →
+                    </button>
+                </Message>
+            )}
 
             <div className="details-toolbar">
                 <h4>Test Runs</h4>
@@ -460,6 +591,7 @@ function ExperimentDetails({ experiment, projectName, run, onChanged }) {
                         { label: 'Metrics', onClick: () => open('metrics', item) },
                         { label: 'Manifest', onClick: () => open('manifest', item) },
                         { label: 'Clone', onClick: clone },
+                        { label: 'Register', onClick: () => open('register', item) },
                         { label: 'Delete', className: 'delete-button', onClick: removeRun },
                     ]}
                     empty={{
@@ -483,8 +615,18 @@ function ExperimentDetails({ experiment, projectName, run, onChanged }) {
                             }}
                         />
                     )}
-                    {modal.type === 'metrics' && <MetricViewer run={modal.item} />}
+                    {modal.type === 'metrics' && <MetricViewer experimentId={experiment.id} run={modal.item} />}
                     {modal.type === 'manifest' && <ManifestViewer run={modal.item} />}
+                    {modal.type === 'register' && (
+                        <RegisterFromRunForm
+                            run={modal.item}
+                            projectId={experiment.project_id}
+                            onRegistered={(info) => {
+                                close();
+                                setRegisteredLink(info);
+                            }}
+                        />
+                    )}
                 </Modal>
             )}
         </>
@@ -573,7 +715,6 @@ const ExperimentsDashboard = () => {
                         key={experiment.id}
                         experiment={experiment}
                         projectName={projectName}
-                        run={run}
                         onChanged={resource.refresh}
                     />
                 )}

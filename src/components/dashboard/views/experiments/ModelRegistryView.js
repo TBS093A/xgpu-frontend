@@ -1,17 +1,19 @@
 // Model registry: standardized on <ResourceList> backed by GET /models/v1/families.
 // Click any family row to inspect immutable versions, register new versions, promote stages, and trace lineage.
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { modelRegistry } from '../../../../services';
 import { useAsync } from '../../../../hooks/useAsync';
 import { useClientResource } from '../../../../hooks/useClientResource';
 import { formatDate, shortId } from '../../../../utils/format';
+import { formatMetricValue, metricLabel } from '../../../../utils/metricsFormat';
 import { DataTable } from '../../../DataTable';
 import { ResourceList } from '../../../ResourceList';
-import { AsyncContent, Badge, CopyButton, DetailRows, Modal, confirmed } from '../../../ui';
+import { AsyncContent, Badge, CopyButton, DetailRows, Message, Modal, confirmed } from '../../../ui';
+import { MarkdownView } from '../../../ui/MarkdownView';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { useActionRunner, useModal } from '../../common';
 import { useProjectNames } from '../../projectOptions';
-import { FamilyForm, PromoteForm, VersionForm } from './ExperimentForms';
+import { DeployVersionForm, FamilyForm, PromoteForm, VersionForm } from './ExperimentForms';
 import { tagList } from './RecentWorkspace';
 
 const STAGE_TONES = { STAGING: 'queued', PRODUCTION: 'success', ARCHIVED: 'neutral' };
@@ -55,8 +57,90 @@ function Lineage({ versionId }) {
     );
 }
 
+const VERSION_METRIC_KEYS = [
+    'cluster_tokens_per_second',
+    'avg_decode_tokens_per_second',
+    'avg_tokens_per_second',
+    'latency_p50_ms',
+    'ttft_p50_ms',
+    'peak_vram_mb',
+    'eval_loss',
+    'loss',
+];
+
+function VersionMetricsSummary({ version }) {
+    const metrics = version?.source_run?.summary_metrics || {};
+    const keys = [
+        ...VERSION_METRIC_KEYS.filter((k) => metrics[k] != null),
+        ...Object.keys(metrics).filter((k) => !VERSION_METRIC_KEYS.includes(k) && metrics[k] != null),
+    ].slice(0, 3);
+    if (!keys.length) return <span className="xg-help">-</span>;
+    return (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {keys.map((k) => (
+                <span
+                    key={k}
+                    style={{
+                        fontSize: '0.74rem',
+                        padding: '2px 6px',
+                        borderRadius: 5,
+                        background: 'rgba(148,163,184,0.12)',
+                    }}
+                >
+                    <span style={{ opacity: 0.7 }}>{metricLabel(k)}:</span>{' '}
+                    <strong>{formatMetricValue(k, metrics[k], { compact: true })}</strong>
+                </span>
+            ))}
+        </div>
+    );
+}
+
+function PromotionHistoryModal({ family, version }) {
+    const history = [...(version.promotion_history || [])].reverse();
+    return (
+        <>
+            <h2>
+                Promotion History — {family.name} v{version.version}
+            </h2>
+            {!history.length ? (
+                <p className="xg-help">No stage transitions recorded yet (still in initial {version.stage} stage).</p>
+            ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                    {history.map((entry, idx) => (
+                        <div
+                            key={`${entry.at || idx}-${idx}`}
+                            style={{
+                                padding: '10px 12px',
+                                borderRadius: 8,
+                                border: '1px solid rgba(255,255,255,0.12)',
+                                background: 'rgba(255,255,255,0.02)',
+                            }}
+                        >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                                <StageBadge stage={entry.from_stage} />
+                                <span>→</span>
+                                <StageBadge stage={entry.to_stage} />
+                                {entry.alias && <Badge tone="info">@{entry.alias}</Badge>}
+                                <span className="xg-help" style={{ marginLeft: 'auto' }}>
+                                    {entry.at ? formatDate(entry.at) : ''}
+                                </span>
+                            </div>
+                            <div style={{ fontSize: '0.82rem', opacity: 0.8 }}>
+                                Actor: <code>{entry.by || 'unknown'}</code>
+                            </div>
+                            {entry.note && <div style={{ marginTop: 4, fontSize: '0.86rem' }}>{entry.note}</div>}
+                        </div>
+                    ))}
+                </div>
+            )}
+        </>
+    );
+}
+
 function FamilyDetails({ family, projectName, onVersion }) {
+    const { open: openView } = useDashboard();
     const { modal, open, close } = useModal();
+    const [deployedInfo, setDeployedInfo] = useState(null);
     const versions = [...(family.versions || [])].sort((a, b) => b.version - a.version);
 
     return (
@@ -76,7 +160,34 @@ function FamilyDetails({ family, projectName, onVersion }) {
                     ['Created', family.created_at ? formatDate(family.created_at) : undefined],
                 ]}
             />
-            {family.model_card && <pre className="code-block model-card">{family.model_card}</pre>}
+            {family.model_card && (
+                <div
+                    className="model-card"
+                    style={{
+                        border: '1px solid var(--xg-border, rgba(255,255,255,0.12))',
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                        margin: '10px 0 14px',
+                        background: 'rgba(255,255,255,0.02)',
+                    }}
+                >
+                    <MarkdownView text={family.model_card} />
+                </div>
+            )}
+            {deployedInfo && (
+                <Message kind="success" onClose={() => setDeployedInfo(null)}>
+                    {deployedInfo.mode === 'canary_revision'
+                        ? `Added canary revision #${deployedInfo.revision_number} on endpoint "${deployedInfo.endpoint_name}". `
+                        : `Deployed endpoint "${deployedInfo.endpoint_name}". `}
+                    <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => openView('serving', deployedInfo.endpoint_id)}
+                    >
+                        Open in Serving →
+                    </button>
+                </Message>
+            )}
             <div className="details-toolbar">
                 <h4>Versions</h4>
                 <button type="button" className="xg-btn xg-btn--secondary xg-btn--sm" onClick={() => open('register')}>
@@ -85,15 +196,34 @@ function FamilyDetails({ family, projectName, onVersion }) {
             </div>
             <DataTable
                 columns={[
-                    { label: 'Version', render: (version) => `v${version.version}` },
+                    { label: 'Version', render: (version) => <strong>v{version.version}</strong> },
                     { label: 'Stage', render: (version) => <StageBadge stage={version.stage} /> },
                     { label: 'Aliases', render: (version) => tagList(version.aliases) },
+                    { label: 'Metrics', render: (version) => <VersionMetricsSummary version={version} /> },
                     { label: 'Digest', render: (version) => <code title={version.artifact_digest}>{short(version.artifact_digest)}</code> },
-                    { label: 'Source run', render: (version) => (version.source_run_id ? shortId(version.source_run_id) : '-') },
+                    {
+                        label: 'Source run',
+                        render: (version) =>
+                            version.source_run ? (
+                                <button
+                                    type="button"
+                                    className="link-button"
+                                    onClick={() => openView('experiments', version.source_run.experiment_id)}
+                                >
+                                    {version.source_run.name || shortId(version.source_run.id)}
+                                </button>
+                            ) : version.source_run_id ? (
+                                shortId(version.source_run_id)
+                            ) : (
+                                '-'
+                            ),
+                    },
                 ]}
                 rows={versions}
                 actions={(version) => [
+                    { label: 'Deploy', onClick: () => open('deploy', version) },
                     { label: 'Promote', onClick: () => open('promote', version) },
+                    { label: 'History', onClick: () => open('history', version) },
                     { label: 'Lineage', onClick: () => open('lineage', version) },
                 ]}
                 empty={{
@@ -122,6 +252,17 @@ function FamilyDetails({ family, projectName, onVersion }) {
                             }}
                         />
                     )}
+                    {modal.type === 'deploy' && (
+                        <DeployVersionForm
+                            family={family}
+                            version={modal.item}
+                            onDeployed={(info) => {
+                                close();
+                                setDeployedInfo(info);
+                            }}
+                        />
+                    )}
+                    {modal.type === 'history' && <PromotionHistoryModal family={family} version={modal.item} />}
                     {modal.type === 'lineage' && <Lineage versionId={modal.item.id} />}
                 </Modal>
             )}

@@ -37,8 +37,10 @@ export const experiments = {
 export const modelRegistry = {
     /** { families: [{ id, project_id, name, framework, license, model_card, version_count, versions[] }] } */
     listFamilies: (params = {}) => client.get('/models/v1/families', { params }).then(data),
-    /** body: { project_id, name, framework, license?, model_card? } */
+    /** body: { project_id, name, framework, license?, model_card?, require_eval_gate?, eval_gate_rules? } */
     createFamily: (body) => client.post('/models/v1/families', body).then(data),
+    /** body: { license?, model_card?, require_eval_gate?, eval_gate_rules? } */
+    updateFamily: (familyId, body) => client.patch(`/models/v1/families/${enc(familyId)}`, body).then(data),
     removeFamily: (familyId) => client.delete(`/models/v1/families/${enc(familyId)}`).then(data),
     /** body: { artifact_uri, artifact_digest, source_run_id?, base_version_id?, aliases[] }; starts in STAGING */
     registerVersion: (familyId, body) => client.post(`/models/v1/families/${enc(familyId)}/versions`, body).then(data),

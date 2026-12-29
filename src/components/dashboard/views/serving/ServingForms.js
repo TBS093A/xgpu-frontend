@@ -86,6 +86,8 @@ export function EndpointForm({ onCreated }) {
             context_length: '4096',
             kv_cache_quant: SERVING_KV_CACHE_QUANTS[0],
             gguf_file: '',
+            draft_ai_model_id: '',
+            draft_max: '8',
             sharding_strategy: 'none',
             nodes: '1',
             shard_weights: 'auto',
@@ -123,6 +125,12 @@ export function EndpointForm({ onCreated }) {
                               context_length: Number(values.context_length),
                               kv_cache_quant: values.kv_cache_quant,
                               ...(values.gguf_file.trim() ? { gguf_file: values.gguf_file.trim() } : {}),
+                              ...(values.draft_ai_model_id
+                                  ? {
+                                        draft_ai_model_id: Number(values.draft_ai_model_id),
+                                        draft_max: Number(values.draft_max || 8),
+                                    }
+                                  : {}),
                           }
                         : {}),
                     ...(values.sharding_strategy !== 'none'
@@ -278,6 +286,28 @@ export function EndpointForm({ onCreated }) {
                         label="GGUF WEIGHT FILE (OPTIONAL)"
                         placeholder="Auto-selects best Q4_K_M .gguf in the model folder"
                     />
+                    <div className="form-row">
+                        <Field
+                            {...form.field('draft_ai_model_id')}
+                            label="SPECULATIVE DRAFT MODEL (OPTIONAL)"
+                            type="select"
+                            options={[
+                                { value: '', label: 'None (standard decoding)' },
+                                ...modelOptions.slice(1),
+                            ]}
+                            help="Smaller GGUF model from the same family (e.g. 0.5B draft for 7B target) for 1.5–2× faster decoding (-md)"
+                        />
+                        {values.draft_ai_model_id && (
+                            <Field
+                                {...form.field('draft_max')}
+                                label="DRAFT TOKENS (--draft-max)"
+                                type="number"
+                                min={1}
+                                max={32}
+                                help="Candidate tokens drafted per step (8 is ideal)"
+                            />
+                        )}
+                    </div>
                 </>
             )}
             {values.device === 'CUDA' && (

@@ -13,7 +13,7 @@ import { MarkdownView } from '../../../ui/MarkdownView';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { useActionRunner, useModal } from '../../common';
 import { useProjectNames } from '../../projectOptions';
-import { DeployVersionForm, FamilyForm, PromoteForm, VersionForm } from './ExperimentForms';
+import { DeployVersionForm, FamilyForm, FamilyPolicyForm, PromoteForm, VersionForm } from './ExperimentForms';
 import { tagList } from './RecentWorkspace';
 
 const STAGE_TONES = { STAGING: 'queued', PRODUCTION: 'success', ARCHIVED: 'neutral' };
@@ -121,6 +121,7 @@ function PromotionHistoryModal({ family, version }) {
                                 <span>→</span>
                                 <StageBadge stage={entry.to_stage} />
                                 {entry.alias && <Badge tone="info">@{entry.alias}</Badge>}
+                                {entry.gate_overridden && <Badge tone="warning">Gate Overridden</Badge>}
                                 <span className="xg-help" style={{ marginLeft: 'auto' }}>
                                     {entry.at ? formatDate(entry.at) : ''}
                                 </span>
@@ -137,7 +138,7 @@ function PromotionHistoryModal({ family, version }) {
     );
 }
 
-function FamilyDetails({ family, projectName, onVersion }) {
+function FamilyDetails({ family, projectName, onVersion, onFamilyUpdated }) {
     const { open: openView } = useDashboard();
     const { modal, open, close } = useModal();
     const [deployedInfo, setDeployedInfo] = useState(null);
@@ -145,7 +146,17 @@ function FamilyDetails({ family, projectName, onVersion }) {
 
     return (
         <>
-            <h3>{family.name}</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ margin: 0 }}>{family.name}</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Badge tone={family.require_eval_gate ? 'success' : 'neutral'}>
+                        {family.require_eval_gate ? 'Hard Eval Gate' : 'Advisory Gate'}
+                    </Badge>
+                    <button type="button" className="xg-btn xg-btn--secondary xg-btn--sm" onClick={() => open('policy')}>
+                        <i className="fas fa-shield-halved" aria-hidden="true" /> Policy &amp; Card
+                    </button>
+                </div>
+            </div>
             <DetailRows
                 rows={[
                     [
@@ -245,9 +256,19 @@ function FamilyDetails({ family, projectName, onVersion }) {
                     )}
                     {modal.type === 'promote' && (
                         <PromoteForm
+                            family={family}
                             version={modal.item}
                             onPromoted={(promoted) => {
                                 onVersion(family, { ...modal.item, ...promoted });
+                                close();
+                            }}
+                        />
+                    )}
+                    {modal.type === 'policy' && (
+                        <FamilyPolicyForm
+                            family={family}
+                            onUpdated={(updated) => {
+                                onFamilyUpdated(updated);
                                 close();
                             }}
                         />
@@ -340,7 +361,16 @@ const ModelRegistryDashboard = () => {
                 emptyIcon="fa-cubes"
                 emptyHint="Version trained models, promote them to production and trace where they came from."
                 renderDetails={(family) => (
-                    <FamilyDetails key={family.id} family={family} projectName={projectName} onVersion={upsertVersion} />
+                    <FamilyDetails
+                        key={family.id}
+                        family={family}
+                        projectName={projectName}
+                        onVersion={upsertVersion}
+                        onFamilyUpdated={(updated) => {
+                            resource.upserted(updated);
+                            resource.refresh();
+                        }}
+                    />
                 )}
             />
             {modal && (

@@ -174,63 +174,167 @@ export function VersionForm({ familyId, onRegistered }) {
     );
 }
 
-export function PromoteForm({ version, onPromoted }) {
-    const form = useForm({ stage: version.stage === 'STAGING' ? 'PRODUCTION' : 'STAGING', alias: '', note: '' });
+export function PromoteForm({ version, family, onPromoted }) {
+    const form = useForm({
+        stage: version.stage === 'STAGING' ? 'PRODUCTION' : 'STAGING',
+        alias: '',
+        note: '',
+        override_gate: false,
+    });
+    const { values } = form;
     const srcRun = version.source_run;
     const srcMetrics = srcRun?.summary_metrics || {};
-    const metricKeys = Object.keys(srcMetrics);
-    const errRate = srcMetrics.error_rate != null ? Number(srcMetrics.error_rate) : 0;
+    const serverGate = version.eval_gate;
+    const enforced = Boolean(serverGate?.enforced ?? family?.require_eval_gate);
     const gatePassed =
-        Boolean(srcRun) &&
-        (srcRun.status === 'SUCCEEDED' || srcRun.status === 'COMPLETED') &&
-        metricKeys.length > 0 &&
-        errRate <= 0.05;
+        serverGate != null
+            ? Boolean(serverGate.passed)
+            : Boolean(srcRun) &&
+              (srcRun.status === 'SUCCEEDED' || srcRun.status === 'COMPLETED') &&
+              Object.keys(srcMetrics).length > 0 &&
+              Number(srcMetrics.error_rate ?? 0) <= 0.05;
+    const checks = serverGate?.checks || [];
+    const hardBlocked = values.stage === 'PRODUCTION' && enforced && !gatePassed;
+    const canSubmit = !hardBlocked || (values.override_gate && values.note.trim().length >= 8);
 
     const promote = async () =>
         onPromoted(
             await modelRegistry.promote(version.id, {
-                stage: form.values.stage,
-                alias: form.values.alias.trim() || null,
-                note: form.values.note.trim() || null,
+                stage: values.stage,
+                alias: values.alias.trim() || null,
+                note: values.note.trim() || null,
+                override_gate: Boolean(values.override_gate),
             }),
         );
     return (
-        <Form title={`PROMOTE VERSION ${version.version}`} onSubmit={promote} submitLabel="PROMOTE">
-            {form.values.stage === 'PRODUCTION' && (
+        <Form title={`PROMOTE VERSION ${version.version}`} onSubmit={promote} submitLabel="PROMOTE" disabled={!canSubmit}>
+            {values.stage === 'PRODUCTION' && (
                 <div
                     style={{
                         padding: '10px 12px',
                         borderRadius: 8,
                         marginBottom: 10,
-                        border: `1px solid ${gatePassed ? 'rgba(34,197,94,0.4)' : 'rgba(245,158,11,0.45)'}`,
-                        background: gatePassed ? 'rgba(34,197,94,0.08)' : 'rgba(245,158,11,0.08)',
+                        border: `1px solid ${gatePassed ? 'rgba(34,197,94,0.4)' : enforced ? 'rgba(239,68,68,0.55)' : 'rgba(245,158,11,0.45)'}`,
+                        background: gatePassed ? 'rgba(34,197,94,0.08)' : enforced ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)',
                         fontSize: '0.84rem',
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                        <Badge tone={gatePassed ? 'success' : 'warning'}>
-                            {gatePassed ? 'Evaluation Gate Passed' : 'Evaluation Gate Warning'}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                        <Badge tone={gatePassed ? 'success' : enforced ? 'danger' : 'warning'}>
+                            {gatePassed
+                                ? 'Evaluation Gate Passed'
+                                : enforced
+                                  ? 'Hard Evaluation Gate Blocked'
+                                  : 'Evaluation Gate Warning'}
                         </Badge>
                         {srcRun && <strong>{srcRun.name}</strong>}
                     </div>
-                    {gatePassed ? (
+                    {checks.length > 0 ? (
+                        <ul style={{ margin: '4px 0 0', paddingLeft: 18, display: 'grid', gap: 3 }}>
+                            {checks.map((c) => (
+                                <li key={c.rule} style={{ opacity: 0.9 }}>
+                                    <span>{c.passed ? '✓' : '✗'}</span> <strong>{c.label}</strong>: expected{' '}
+                                    <code>{c.expected}</code>, got <code>{c.actual}</code>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : gatePassed ? (
                         <div style={{ opacity: 0.85 }}>
-                            {metricKeys
+                            {Object.keys(srcMetrics)
                                 .slice(0, 4)
                                 .map((k) => `${metricLabel(k)}: ${formatMetricValue(k, srcMetrics[k], { compact: true })}`)
                                 .join(' · ')}
                         </div>
                     ) : (
                         <div style={{ opacity: 0.85 }}>
-                            No passing source run metrics linked to this version. You can still promote to PRODUCTION — add an
-                            audit note explaining why.
+                            No passing source run metrics linked to this version.
                         </div>
                     )}
                 </div>
             )}
             <Field {...form.field('stage')} label="STAGE" type="select" options={optionsOf(MODEL_STAGES)} />
             <Field {...form.field('alias')} label="ALIAS" placeholder="prod" help="Optional, added to the version" />
-            <Field {...form.field('note')} label="NOTE" type="textarea" help="Why: kept in the promotion history" />
+            <Field
+                {...form.field('note')}
+                label={hardBlocked ? 'AUDIT JUSTIFICATION (MIN 8 CHARS TO OVERRIDE)' : 'NOTE'}
+                type="textarea"
+                help="Why: kept in the promotion history & audit log"
+            />
+            {hardBlocked && (
+                <Field
+                    {...form.field('override_gate')}
+                    type="checkbox"
+                    label="Override failed hard evaluation gate (recorded in audit log)"
+                />
+            )}
+        </Form>
+    );
+}
+
+export function FamilyPolicyForm({ family, onUpdated }) {
+    const r = family.eval_gate_rules || {};
+    const form = useForm({
+        license: family.license || '',
+        model_card: family.model_card || '',
+        require_eval_gate: Boolean(family.require_eval_gate),
+        require_succeeded_run: r.require_succeeded_run !== false,
+        min_decode_tokens_per_second: r.min_decode_tokens_per_second != null ? String(r.min_decode_tokens_per_second) : '',
+        min_tokens_per_second: r.min_tokens_per_second != null ? String(r.min_tokens_per_second) : '',
+        max_error_rate: r.max_error_rate != null ? String(r.max_error_rate) : '0.05',
+        max_latency_p95_ms: r.max_latency_p95_ms != null ? String(r.max_latency_p95_ms) : '',
+        max_ttft_p50_ms: r.max_ttft_p50_ms != null ? String(r.max_ttft_p50_ms) : '',
+        max_eval_loss: r.max_eval_loss != null ? String(r.max_eval_loss) : '',
+    });
+    const { values } = form;
+    const numOrNull = (val) => (String(val || '').trim() === '' ? null : Number(val));
+
+    const save = async () => {
+        const eval_gate_rules = { require_succeeded_run: Boolean(values.require_succeeded_run) };
+        const pairs = [
+            ['min_decode_tokens_per_second', numOrNull(values.min_decode_tokens_per_second)],
+            ['min_tokens_per_second', numOrNull(values.min_tokens_per_second)],
+            ['max_error_rate', numOrNull(values.max_error_rate)],
+            ['max_latency_p95_ms', numOrNull(values.max_latency_p95_ms)],
+            ['max_ttft_p50_ms', numOrNull(values.max_ttft_p50_ms)],
+            ['max_eval_loss', numOrNull(values.max_eval_loss)],
+        ];
+        for (const [k, v] of pairs) {
+            if (v != null && Number.isFinite(v)) eval_gate_rules[k] = v;
+        }
+        onUpdated(
+            await modelRegistry.updateFamily(family.id, {
+                license: values.license.trim() || '',
+                model_card: values.model_card,
+                require_eval_gate: Boolean(values.require_eval_gate),
+                eval_gate_rules,
+            }),
+        );
+    };
+
+    return (
+        <Form title={`POLICY & MODEL CARD — ${family.name}`} onSubmit={save} submitLabel="SAVE POLICY">
+            <Field
+                {...form.field('require_eval_gate')}
+                type="checkbox"
+                label="Enforce hard Evaluation Gate (blocks PRODUCTION promotion unless rules pass or audited override is supplied)"
+            />
+            <Field
+                {...form.field('require_succeeded_run')}
+                type="checkbox"
+                label="Require a SUCCEEDED source ExperimentRun with metrics"
+            />
+            <div className="form-row">
+                <Field {...form.field('min_decode_tokens_per_second')} label="MIN DECODE (TOK/S)" type="number" step="0.1" placeholder="e.g. 100" />
+                <Field {...form.field('min_tokens_per_second')} label="MIN THROUGHPUT (TOK/S)" type="number" step="0.1" placeholder="e.g. 80" />
+                <Field {...form.field('max_error_rate')} label="MAX ERROR RATE (0..1)" type="number" step="0.01" min={0} max={1} />
+            </div>
+            <div className="form-row">
+                <Field {...form.field('max_ttft_p50_ms')} label="MAX TTFT P50 (MS)" type="number" step="1" placeholder="e.g. 100" />
+                <Field {...form.field('max_latency_p95_ms')} label="MAX LATENCY P95 (MS)" type="number" step="1" placeholder="e.g. 2000" />
+                <Field {...form.field('max_eval_loss')} label="MAX EVAL LOSS" type="number" step="0.01" placeholder="e.g. 1.5" />
+            </div>
+            <Field {...form.field('license')} label="LICENSE" placeholder="apache-2.0" />
+            <Field {...form.field('model_card')} label="MODEL CARD (MARKDOWN)" type="textarea" />
         </Form>
     );
 }

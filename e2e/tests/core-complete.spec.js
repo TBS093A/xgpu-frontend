@@ -120,10 +120,10 @@ test('AI models taxonomy filter, 1-click Generate Image, and Storage Cleanup pre
 
     await page.locator('.model-taxonomy-tabs').getByRole('button', { name: /Diffusion/ }).click();
     await expect(page.locator('.item-row', { hasText: 'sd-turbo-e2e' })).toBeVisible();
-    await page.locator('.item-row', { hasText: 'sd-turbo-e2e' }).click();
 
-    // 1-click Generate Image action from model details
+    // finishModelAdd automatically selects the newly created model so details are already open
     const details = page.locator('.element-details');
+    await expect(details).toContainText('sd-turbo-e2e');
     await details.getByRole('button', { name: /Generate Image/ }).click();
     await expect(dialog).toContainText('GENERATE IMAGE: sd-turbo-e2e');
     // Fast/turbo model auto-presets 4 steps & guidance 0

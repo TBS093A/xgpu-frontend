@@ -28,8 +28,7 @@ export function QuotasSection({ project, canManage, onProjectChanged }) {
     const [storageMsg, setStorageMsg] = useState(null);
     const [storageErr, setStorageErr] = useState(null);
 
-    const saveStorageQuota = async (e) => {
-        e.preventDefault();
+    const saveStorageQuota = async () => {
         setSavingStorage(true);
         setStorageMsg(null);
         setStorageErr(null);
@@ -112,7 +111,7 @@ export function QuotasSection({ project, canManage, onProjectChanged }) {
                 )}
             </p>
             {canManage && (
-                <form onSubmit={saveStorageQuota} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <span className="xg-help">Soft limit (GB)</span>
                         <input
@@ -137,10 +136,10 @@ export function QuotasSection({ project, canManage, onProjectChanged }) {
                             style={{ width: 130 }}
                         />
                     </label>
-                    <button type="submit" className="primary-button" disabled={savingStorage}>
+                    <button type="button" className="primary-button" disabled={savingStorage} onClick={saveStorageQuota}>
                         {savingStorage ? 'Saving…' : 'Save storage quota'}
                     </button>
-                </form>
+                </div>
             )}
             {storageMsg && <Message type="success">{storageMsg}</Message>}
             {storageErr && <Message type="error">{storageErr}</Message>}

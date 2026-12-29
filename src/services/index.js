@@ -20,3 +20,4 @@ export { organizations, projects, secrets, accessTokens, auditEvents, PROJECT_RO
 export { pools, POOL_WORKLOADS, POOL_ACCESS_POLICIES } from './pools';
 export { experiments, modelRegistry, MODEL_STAGES, MODEL_FRAMEWORKS } from './experiments';
 export { endpoints, SERVING_TASKS, SERVING_RUNTIMES, SERVING_DEVICES, SERVING_QUANTIZATIONS, SERVING_KV_CACHE_QUANTS, SERVING_DEVICE_MAPS, SERVING_SHARDING_STRATEGIES, SERVING_INTERCONNECTS, EXAMPLE_INPUTS } from './endpoints';
+export { webhooks, WEBHOOK_KINDS } from './webhooks';

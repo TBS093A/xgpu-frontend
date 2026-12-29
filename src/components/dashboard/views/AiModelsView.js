@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { aiModels } from '../../../services';
+import { aiModels, jobs } from '../../../services';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
 import { rules, validator } from '../../../utils/validation';
@@ -9,7 +9,7 @@ import { Form, useForm } from '../../forms/Form';
 import { FilterSelect, ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
 import { Badge, DetailRows, Message, Modal, Spinner, StatusText, Tabs, errorText } from '../../ui';
-import { useSelection } from '../DashboardContext';
+import { useDashboard, useSelection } from '../DashboardContext';
 import { StorageSummaryBar } from '../StorageSummaryBar';
 import {
     RenameForm,
@@ -165,6 +165,82 @@ function CreateAiModelForm({ architectures, tasks, onCreated }) {
             <Field {...form.field('is_public')} type="checkbox" label="Public (every user can see and use it)" />
             <FileDrop name="ai-files" label="FILES" files={files} onChange={setFiles} multiple folder />
             <UploadProgress value={progress} />
+        </Form>
+    );
+}
+
+const isDiffusionModel = (model) =>
+    model?.architecture === 'DIFFUSION' || model?.task === 'text-to-image';
+
+function GenerateImageModal({ model, onSubmitted }) {
+    const isFast = /turbo|lightning|lcm|schnell/i.test(model?.name || '');
+    const form = useForm(
+        {
+            prompt: 'A futuristic GPU data center glowing in neon cyan, cinematic lighting, 8k photorealistic',
+            negative_prompt: '',
+            images: '1',
+            steps: isFast ? '4' : '25',
+            guidance_scale: isFast ? '0' : '7',
+            width: '512',
+            height: '512',
+            seed: '42',
+        },
+        validator({
+            prompt: [rules.required],
+            images: [rules.required, (v) => (Number(v) >= 1 && Number(v) <= 100 ? null : '1 to 100 images')],
+            steps: [rules.required, (v) => (Number(v) >= 1 && Number(v) <= 200 ? null : '1 to 200 steps')],
+        }),
+    );
+
+    const submit = async () => {
+        const count = Number(form.values.images);
+        const params = {
+            ai_model_id: model.id,
+            mode: 'txt2img',
+            prompts: [form.values.prompt.trim()],
+            images: count,
+            images_per_task: Math.min(count, 10),
+            steps: Number(form.values.steps),
+            guidance_scale: Number(form.values.guidance_scale),
+            width: Number(form.values.width),
+            height: Number(form.values.height),
+            seed: Number(form.values.seed) || 0,
+        };
+        if (form.values.negative_prompt.trim()) {
+            params.negative_prompt = form.values.negative_prompt.trim();
+        }
+        const job = await jobs.submit({ workload_type: 'image-generation', params });
+        onSubmitted(job);
+    };
+
+    return (
+        <Form
+            title={`GENERATE IMAGE: ${model.name}`}
+            onSubmit={submit}
+            submitLabel="START GENERATION JOB"
+            disabled={!form.isValid}
+        >
+            <Field
+                {...form.field('prompt')}
+                label="PROMPT"
+                placeholder="Describe the image to generate…"
+                help={isFast ? 'Detected fast/turbo diffusion model — preset to 4 steps, guidance 0.' : undefined}
+            />
+            <Field
+                {...form.field('negative_prompt')}
+                label="NEGATIVE PROMPT (OPTIONAL)"
+                placeholder="blurry, low quality, watermark"
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
+                <Field {...form.field('images')} label="IMAGES" type="number" min={1} max={100} />
+                <Field {...form.field('steps')} label="STEPS" type="number" min={1} max={200} />
+                <Field {...form.field('guidance_scale')} label="GUIDANCE" type="number" min={0} max={30} step={0.5} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
+                <Field {...form.field('width')} label="WIDTH" type="number" min={64} max={2048} step={8} />
+                <Field {...form.field('height')} label="HEIGHT" type="number" min={64} max={2048} step={8} />
+                <Field {...form.field('seed')} label="SEED" type="number" min={0} />
+            </div>
         </Form>
     );
 }
@@ -608,6 +684,7 @@ const columns = [
 
 const AIModelsDashboard = () => {
     const [selectedId, select] = useSelection();
+    const { open: openTab } = useDashboard();
     const list = useResource(resources.aiModels, { selectedId });
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
@@ -641,9 +718,13 @@ const AIModelsDashboard = () => {
         return `${model.name} is now ${model.is_public ? 'private' : 'public'}`;
     });
 
-    const actions = (model) =>
-        owns(model)
+    const actions = (model) => {
+        const generateAction = isDiffusionModel(model)
+            ? [{ label: 'Generate Image', icon: 'fa-wand-magic-sparkles', onClick: () => open('generate', model) }]
+            : [];
+        return owns(model)
             ? [
+                  ...generateAction,
                   { label: 'Categorize', icon: 'fa-tags', onClick: () => open('categorize', model) },
                   { label: model.is_public ? 'Make private' : 'Make public', icon: 'fa-globe', onClick: togglePublic },
                   { label: 'Rename', icon: 'fa-pen', onClick: () => open('rename', model) },
@@ -659,11 +740,23 @@ const AIModelsDashboard = () => {
                       }),
                   },
               ]
-            : [{ label: 'Share', icon: 'fa-share-nodes', onClick: () => open('share', model) }];
+            : [...generateAction, { label: 'Share', icon: 'fa-share-nodes', onClick: () => open('share', model) }];
+    };
 
     const renderDetails = (model) => (
         <>
-            <h3>AI Model Details</h3>
+            <div className="xg-card__header" style={{ marginBottom: '0.5rem' }}>
+                <h3>AI Model Details</h3>
+                {isDiffusionModel(model) && (
+                    <button
+                        type="button"
+                        className="xg-btn xg-btn--primary xg-btn--sm"
+                        onClick={() => open('generate', model)}
+                    >
+                        <i className="fas fa-wand-magic-sparkles" aria-hidden="true" /> Generate Image
+                    </button>
+                )}
+            </div>
             <DetailRows
                 rows={[
                     ['ID', model.id],
@@ -805,6 +898,15 @@ const AIModelsDashboard = () => {
                             onRename={async (name) => {
                                 await list.update(modal.item.id, { name });
                                 close();
+                            }}
+                        />
+                    )}
+                    {modal.type === 'generate' && (
+                        <GenerateImageModal
+                            model={modal.item}
+                            onSubmitted={(job) => {
+                                close();
+                                openTab('jobs', job.id);
                             }}
                         />
                     )}

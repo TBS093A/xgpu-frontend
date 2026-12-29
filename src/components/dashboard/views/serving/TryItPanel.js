@@ -4,17 +4,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EXAMPLE_INPUTS, apiErrorMessage, endpoints } from '../../../../services';
 import { Badge } from '../../../ui';
-import { FormattedOutput, TryItResponseCard } from './TryItOutput';
+import { FormattedOutput, TryItResponseCard, extractEmbeddingVector } from './TryItOutput';
 
 const pretty = (value) => JSON.stringify(value, null, 2);
 
 const VISUAL_LABELS = {
     'text-generation': 'Chat',
-    embeddings: 'Text Input',
+    embeddings: 'Text & Similarity',
     caption: 'Image Upload',
     ocr: 'Image Upload',
     classification: 'Image Classifier',
+    'automatic-speech-recognition': 'Audio Upload',
+    transcription: 'Audio Upload',
+    'text-to-speech': 'Speech Synthesis',
 };
+
+const AUDIO_UPLOAD_TASKS = new Set(['automatic-speech-recognition', 'transcription', 'audio']);
+const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
+
+function cosineSimilarity(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return null;
+    let dot = 0;
+    let na = 0;
+    let nb = 0;
+    for (let i = 0; i < a.length; i += 1) {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+    }
+    const denom = Math.sqrt(na) * Math.sqrt(nb);
+    return denom > 0 ? dot / denom : null;
+}
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // backend MAX_BODY_BYTES is 4 MiB (~3 MiB raw before base64)
 
@@ -427,11 +447,99 @@ function TextChatPlayground({ endpoint, outputMode }) {
     );
 }
 
-/** Visual form for non-chat tasks: embeddings (text), caption/ocr (image), classification (image + top_k). */
+/** Drag-and-drop / file picker converting an audio clip to raw base64 with native <audio> preview. */
+function AudioDropInput({ audioDataUrl, fileInfo, onSelect, onClear, error }) {
+    const [dragging, setDragging] = useState(false);
+    const inputRef = useRef(null);
+
+    const handleFile = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith('audio/') && !/\.(wav|mp3|ogg|flac|m4a|webm)$/i.test(file.name)) {
+            onSelect({ error: 'Please select an audio file (WAV, MP3, OGG, FLAC, M4A).' });
+            return;
+        }
+        if (file.size > MAX_AUDIO_BYTES) {
+            onSelect({ error: `Audio file is too large (${(file.size / 1024 / 1024).toFixed(1)} MiB; max 3 MiB).` });
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = String(reader.result || '');
+            const comma = dataUrl.indexOf(',');
+            const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+            onSelect({
+                dataUrl,
+                base64,
+                fileInfo: `${file.name} (${(file.size / 1024).toFixed(1)} KB)`,
+                error: null,
+            });
+        };
+        reader.readAsDataURL(file);
+    };
+
+    return (
+        <div className="try-it-image">
+            <div
+                className={`try-it-dropzone ${dragging ? 'try-it-dropzone--drag' : ''}`}
+                onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    handleFile(e.dataTransfer.files?.[0]);
+                }}
+                onClick={() => inputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click();
+                }}
+            >
+                <input
+                    ref={inputRef}
+                    type="file"
+                    accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
+                    className="try-it-dropzone__input"
+                    onChange={(e) => handleFile(e.target.files?.[0])}
+                />
+                {audioDataUrl ? (
+                    <div
+                        className="try-it-dropzone__preview"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ flexDirection: 'column', gap: '0.5rem' }}
+                    >
+                        <audio controls src={audioDataUrl} style={{ width: '100%' }} />
+                        <div className="try-it-dropzone__meta">
+                            <span>{fileInfo}</span>
+                            <button type="button" className="update-button" onClick={onClear}>
+                                Clear audio
+                            </button>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="try-it-dropzone__empty">
+                        <strong>Drop an audio file here or click to browse</strong>
+                        <span>WAV, MP3, OGG, FLAC or M4A (max 3 MiB) — automatically base64-encoded for Whisper/ASR</span>
+                    </div>
+                )}
+            </div>
+            {error && <p className="xg-error">{error}</p>}
+        </div>
+    );
+}
+
+/** Visual form for non-chat tasks: embeddings (text + cosine similarity), audio (ASR/TTS), caption/ocr/classification (image). */
 function StructuredTaskPlayground({ endpoint, task, outputMode }) {
     const [text, setText] = useState(EXAMPLE_INPUTS[task]?.text || '');
+    const [compareMode, setCompareMode] = useState(false);
+    const [compareText, setCompareText] = useState('Parallel multi-GPU inference cluster with fast interconnect');
     const [imageDataUrl, setImageDataUrl] = useState(null);
     const [imageBase64, setImageBase64] = useState('');
+    const [audioDataUrl, setAudioDataUrl] = useState(null);
+    const [audioBase64, setAudioBase64] = useState('');
     const [fileInfo, setFileInfo] = useState('');
     const [fileError, setFileError] = useState(null);
     const [topK, setTopK] = useState(5);
@@ -440,7 +548,12 @@ function StructuredTaskPlayground({ endpoint, task, outputMode }) {
     const [answer, setAnswer] = useState(null);
 
     const needsImage = task === 'caption' || task === 'ocr' || task === 'classification';
-    const canSend = needsImage ? Boolean(imageBase64) : Boolean(text.trim());
+    const needsAudio = AUDIO_UPLOAD_TASKS.has(task);
+    const canSend = needsImage
+        ? Boolean(imageBase64)
+        : needsAudio
+          ? Boolean(audioBase64)
+          : Boolean(text.trim()) && (!compareMode || task !== 'embeddings' || Boolean(compareText.trim()));
 
     const submit = async (e) => {
         e.preventDefault();
@@ -450,14 +563,31 @@ function StructuredTaskPlayground({ endpoint, task, outputMode }) {
         setAnswer(null);
         const startedAt = performance.now();
         try {
-            const payload =
-                task === 'embeddings'
-                    ? { text: text.trim() }
-                    : task === 'classification'
-                      ? { image_base64: imageBase64, top_k: Number(topK) }
-                      : { image_base64: imageBase64 };
-            const res = await endpoints.invoke(endpoint.id, payload, 60);
-            setAnswer({ ...res, elapsedMs: Math.round(performance.now() - startedAt) });
+            if (task === 'embeddings' && compareMode) {
+                const [resA, resB] = await Promise.all([
+                    endpoints.invoke(endpoint.id, { text: text.trim() }, 60),
+                    endpoints.invoke(endpoint.id, { text: compareText.trim() }, 60),
+                ]);
+                const vecA = extractEmbeddingVector(resA?.output);
+                const vecB = extractEmbeddingVector(resB?.output);
+                const sim = cosineSimilarity(vecA, vecB);
+                setAnswer({
+                    ...resA,
+                    cosineSimilarity: sim,
+                    elapsedMs: Math.round(performance.now() - startedAt),
+                });
+            } else {
+                const payload =
+                    task === 'embeddings' || task === 'text-to-speech'
+                        ? { text: text.trim() }
+                        : needsAudio
+                          ? { audio_base64: audioBase64 }
+                          : task === 'classification'
+                            ? { image_base64: imageBase64, top_k: Number(topK) }
+                            : { image_base64: imageBase64 };
+                const res = await endpoints.invoke(endpoint.id, payload, 60);
+                setAnswer({ ...res, elapsedMs: Math.round(performance.now() - startedAt) });
+            }
         } catch (err) {
             setError(apiErrorMessage(err));
         } finally {
@@ -504,22 +634,82 @@ function StructuredTaskPlayground({ endpoint, task, outputMode }) {
                             </label>
                         )}
                     </>
+                ) : needsAudio ? (
+                    <AudioDropInput
+                        audioDataUrl={audioDataUrl}
+                        fileInfo={fileInfo}
+                        error={fileError}
+                        onSelect={({ dataUrl, base64, fileInfo: info, error: err }) => {
+                            if (err) {
+                                setFileError(err);
+                                return;
+                            }
+                            setFileError(null);
+                            setAudioDataUrl(dataUrl);
+                            setAudioBase64(base64);
+                            setFileInfo(info);
+                        }}
+                        onClear={() => {
+                            setAudioDataUrl(null);
+                            setAudioBase64('');
+                            setFileInfo('');
+                            setFileError(null);
+                        }}
+                    />
                 ) : (
-                    <label className="try-it-field">
-                        <span>INPUT TEXT</span>
-                        <textarea
-                            className="xg-input"
-                            rows={4}
-                            placeholder="Enter text to compute dense embeddings…"
-                            value={text}
-                            onChange={(e) => setText(e.target.value)}
-                        />
-                    </label>
+                    <>
+                        {task === 'embeddings' && (
+                            <label className="try-it-check" style={{ marginBottom: '0.4rem' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={compareMode}
+                                    onChange={(e) => setCompareMode(e.target.checked)}
+                                />
+                                Compare two texts (Cosine Similarity)
+                            </label>
+                        )}
+                        <label className="try-it-field">
+                            <span>
+                                {task === 'text-to-speech'
+                                    ? 'SPEECH TEXT'
+                                    : compareMode
+                                      ? 'TEXT A'
+                                      : 'INPUT TEXT'}
+                            </span>
+                            <textarea
+                                className="xg-input"
+                                rows={3}
+                                placeholder={
+                                    task === 'text-to-speech'
+                                        ? 'Enter text to synthesize as speech…'
+                                        : 'Enter text to compute dense embeddings…'
+                                }
+                                value={text}
+                                onChange={(e) => setText(e.target.value)}
+                            />
+                        </label>
+                        {task === 'embeddings' && compareMode && (
+                            <label className="try-it-field" style={{ marginTop: '0.5rem' }}>
+                                <span>TEXT B (COMPARE AGAINST TEXT A)</span>
+                                <textarea
+                                    className="xg-input"
+                                    rows={3}
+                                    placeholder="Enter second text to measure semantic similarity…"
+                                    value={compareText}
+                                    onChange={(e) => setCompareText(e.target.value)}
+                                />
+                            </label>
+                        )}
+                    </>
                 )}
 
                 <div className="try-it-form__actions">
                     <button type="submit" className="add-button" disabled={!canSend || busy}>
-                        {busy ? 'Running…' : 'Run inference'}
+                        {busy
+                            ? 'Running…'
+                            : task === 'embeddings' && compareMode
+                              ? 'Compare embeddings'
+                              : 'Run inference'}
                     </button>
                 </div>
             </form>

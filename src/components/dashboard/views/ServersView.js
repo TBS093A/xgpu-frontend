@@ -8,7 +8,7 @@ import { Field } from '../../forms/Field';
 import { Form, useForm } from '../../forms/Form';
 import { ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
-import { CopyButton, DetailRows, Modal, SecretReveal, StatusText, confirmed } from '../../ui';
+import { Badge, CopyButton, DetailRows, Modal, SecretReveal, StatusText, confirmed } from '../../ui';
 import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
@@ -21,15 +21,17 @@ const STATUS_POLL_MS = 10000;
 const ACTIVE_PROVISION_STATUSES = new Set(['PENDING', 'RUNNING']);
 const PROVISION_KINDS = [
     { value: 'python_runtime', label: 'Python AI runtime (uv + torch + packages)' },
-    { value: 'install_tools', label: 'Install host tools (llama.cpp / Blender / FFmpeg)' },
+    { value: 'install_tools', label: 'Install host tools (llama.cpp / Blender / FFmpeg / COLMAP)' },
+    { value: 'agent_upgrade', label: 'Upgrade xgpu-agent binary (SHA-256 verified self-update)' },
     { value: 'docker_image', label: 'Pre-pull Docker workload image' },
-    { value: 'verify_tools', label: 'Verify native tools (llama-server / blender / ffmpeg / python)' },
+    { value: 'verify_tools', label: 'Verify native tools (llama-server / blender / ffmpeg / colmap / python)' },
 ];
 
 const INSTALLABLE_TOOLS = [
     { value: 'llama-cpp', label: 'llama.cpp (llama-server CUDA)', hint: 'High-speed GGUF LLM runtime: 150–250+ tok/s, FlashAttention & continuous batching (Windows & Linux)' },
     { value: 'blender', label: 'Blender 4.2 LTS', hint: 'Enables blender-render & blender-synthetic (Windows & Linux)' },
     { value: 'ffmpeg', label: 'FFmpeg (GPL + NVENC)', hint: 'Enables video-encode (Windows & Linux)' },
+    { value: 'colmap', label: 'COLMAP 4.2 (CUDA)', hint: 'Enables 3D photogrammetry reconstruction from photos (Windows & Linux)' },
 ];
 
 function splitCsv(raw) {
@@ -41,12 +43,13 @@ function splitCsv(raw) {
 
 function ProvisionServerForm({ server, onProvisioned }) {
     const form = useForm({
-        kind: server.agent_runner === 'docker' ? 'docker_image' : 'python_runtime',
+        kind: server.update_available ? 'agent_upgrade' : server.agent_runner === 'docker' ? 'docker_image' : 'python_runtime',
         preset: 'ai-default',
         python_version: '',
         extra_packages: '',
         image: '',
-        tools: 'blender, ffmpeg, python',
+        version: server.latest_agent_version || 'latest',
+        tools: 'blender, ffmpeg, colmap, python',
     });
     const { values } = form;
     const [installTools, setInstallTools] = useState(['llama-cpp']);
@@ -64,6 +67,8 @@ function ProvisionServerForm({ server, onProvisioned }) {
             if (extra.length) payload.packages = extra;
         } else if (values.kind === 'install_tools') {
             payload.tools = installTools;
+        } else if (values.kind === 'agent_upgrade') {
+            payload.version = values.version.trim() || 'latest';
         } else if (values.kind === 'docker_image') {
             payload.image = values.image.trim();
         } else if (values.kind === 'verify_tools') {
@@ -132,6 +137,14 @@ function ProvisionServerForm({ server, onProvisioned }) {
                         capabilities when complete.
                     </small>
                 </div>
+            )}
+            {values.kind === 'agent_upgrade' && (
+                <Field
+                    {...form.field('version')}
+                    label="TARGET AGENT RELEASE"
+                    placeholder="latest (or e.g. v0.19.0)"
+                    help="Downloads the official GitHub Release binary, verifies its SHA-256 digest, swaps atomically, and restarts the agent automatically."
+                />
             )}
             {values.kind === 'docker_image' && (
                 <Field
@@ -327,7 +340,20 @@ const columns = [
         },
     },
     { label: 'Reputation', value: (server) => formatPercent(server.reputation ?? 0.5) },
-    { label: 'Agent', value: (server) => formatAgent(server) },
+    {
+        label: 'Agent',
+        value: (server) => formatAgent(server),
+        render: (server) => (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <span>{formatAgent(server)}</span>
+                {server.update_available && server.latest_agent_version && (
+                    <Badge tone="warning" title={`New xgpu-agent release ${server.latest_agent_version} available`}>
+                        ↑ {server.latest_agent_version}
+                    </Badge>
+                )}
+            </span>
+        ),
+    },
     { label: 'Last heartbeat', value: (server) => formatAgo(server.last_heartbeat_at) },
 ];
 
@@ -488,10 +514,34 @@ const ServersDashboard = () => {
         open('token', await servers.rotateToken(server.id));
     });
 
+    const upgradeAgent = run(async (server) => {
+        const target = server.latest_agent_version || 'latest';
+        if (
+            !confirmed(
+                `Upgrade xgpu-agent on "${server.name}" to ${target}? The agent downloads the SHA-256-verified release and restarts automatically.`,
+            )
+        ) {
+            return;
+        }
+        await servers.provision(server.id, { kind: 'agent_upgrade', version: target });
+        setProvisionTick((n) => n + 1);
+        select(server.id);
+        return `Agent upgrade to ${target} dispatched to "${server.name}"`;
+    });
+
     const actions = (server) => [
         { label: 'Telemetry', onClick: () => open('telemetry', server) },
         ...(owns(server)
             ? [
+                  ...(server.update_available
+                      ? [
+                            {
+                                label: `Upgrade agent (${server.latest_agent_version || 'latest'})`,
+                                icon: 'fa-arrow-up',
+                                onClick: () => upgradeAgent(server),
+                            },
+                        ]
+                      : []),
                   { label: 'Capabilities', onClick: () => open('capabilities', server) },
                   { label: 'Provision', onClick: () => open('provision', server) },
                   { label: 'Edit', onClick: () => open('edit', server) },
@@ -522,6 +572,8 @@ const ServersDashboard = () => {
                   capabilities_override: polled.capabilities_override,
                   agent_version: polled.agent_version,
                   agent_runner: polled.agent_runner,
+                  latest_agent_version: polled.latest_agent_version,
+                  update_available: polled.update_available,
                   address: polled.address,
                   public_ip: polled.public_ip,
                   network_interfaces: polled.network_interfaces,
@@ -544,7 +596,25 @@ const ServersDashboard = () => {
                         ['Last heartbeat', `${formatAgo(liveServer.last_heartbeat_at)} (${formatDate(liveServer.last_heartbeat_at)})`],
                         ['GPU', formatGpu(liveServer.gpu)],
                         ['RAM', liveServer.ram],
-                        ['Agent', formatAgent(liveServer)],
+                        [
+                            'Agent',
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                <span>{formatAgent(liveServer)}</span>
+                                {liveServer.update_available && liveServer.latest_agent_version && (
+                                    <Badge tone="warning">Update available → {liveServer.latest_agent_version}</Badge>
+                                )}
+                                {owns(liveServer) && liveServer.update_available && (
+                                    <button
+                                        type="button"
+                                        className="xg-btn xg-btn--secondary"
+                                        style={{ padding: '0.12rem 0.5rem', fontSize: '0.75rem' }}
+                                        onClick={() => upgradeAgent(liveServer)}
+                                    >
+                                        <i className="fas fa-arrow-up" aria-hidden="true" /> Upgrade agent
+                                    </button>
+                                )}
+                            </span>,
+                        ],
                         [
                             'Capabilities',
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>

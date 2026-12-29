@@ -60,7 +60,7 @@ const CUSTOM_EXAMPLE = JSON.stringify(
             id: 'encode',
             workload_type: 'video-encode',
             depends_on: ['render'],
-            params: { fps: 24, codec: 'h264' },
+            params: { fps: 24, codec: 'H264' },
         },
     ],
     null,
@@ -101,7 +101,7 @@ function PipelineBuilderModal({ onSubmitted, onClose }) {
     const [frameEnd, setFrameEnd] = useState(12);
     const [samples, setSamples] = useState(16);
     const [fps, setFps] = useState(24);
-    const [codec, setCodec] = useState('h264');
+    const [codec, setCodec] = useState('H264');
 
     // LoRA -> Quantize params
     const [aiModelId, setAiModelId] = useState('');
@@ -301,9 +301,8 @@ function PipelineBuilderModal({ onSubmitted, onClose }) {
                             <label>
                                 Codec
                                 <select value={codec} onChange={(e) => setCodec(e.target.value)}>
-                                    <option value="h264">H.264 (MP4)</option>
-                                    <option value="h265">H.265 / HEVC</option>
-                                    <option value="vp9">VP9</option>
+                                    <option value="H264">H.264 (MP4)</option>
+                                    <option value="HEVC">H.265 / HEVC</option>
                                 </select>
                             </label>
                         </div>

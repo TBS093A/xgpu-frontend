@@ -235,6 +235,7 @@ function ExperimentDetails({ experiment, projectName, run, onChanged }) {
 const ExperimentsDashboard = () => {
     const [selectedId, select] = useSelection();
     const [projectFilter, setProjectFilter] = useState('');
+    const [createdCache, setCreatedCache] = useState(null);
     const projectName = useProjectNames();
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
@@ -245,7 +246,10 @@ const ExperimentsDashboard = () => {
     );
 
     const items = listState.data || [];
-    const selected = useMemo(() => items.find((item) => item.id === selectedId) || null, [items, selectedId]);
+    const selected = useMemo(
+        () => items.find((item) => item.id === selectedId) || (createdCache?.id === selectedId ? createdCache : null),
+        [items, selectedId, createdCache],
+    );
     const projectIds = useMemo(() => [...new Set(items.map((e) => e.project_id).filter((v) => v != null))], [items]);
 
     const removeExperiment = run(async (item) => {
@@ -279,7 +283,7 @@ const ExperimentsDashboard = () => {
                     <button type="button" className="xg-btn xg-btn--secondary" onClick={listState.reload}>
                         Refresh
                     </button>
-                    <button type="button" className="xg-btn xg-btn--primary" onClick={() => open('create')}>
+                    <button type="button" className="create-button xg-btn xg-btn--primary" onClick={() => open('create')}>
                         <i className="fas fa-plus" aria-hidden="true" /> New experiment
                     </button>
                 </div>
@@ -311,7 +315,7 @@ const ExperimentsDashboard = () => {
             />
 
             {selected && (
-                <div className="resource-details" style={{ marginTop: 18 }}>
+                <div className="element-details" style={{ marginTop: 18 }}>
                     <ExperimentDetails
                         key={selected.id}
                         experiment={selected}
@@ -326,9 +330,10 @@ const ExperimentsDashboard = () => {
                 <Modal onClose={close}>
                     <ExperimentForm
                         onCreated={(experiment) => {
+                            setCreatedCache(experiment);
                             close();
-                            listState.reload();
                             select(experiment.id);
+                            listState.reload();
                         }}
                     />
                 </Modal>

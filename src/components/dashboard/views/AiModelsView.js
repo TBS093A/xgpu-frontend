@@ -6,7 +6,7 @@ import { rules, validator } from '../../../utils/validation';
 import { FileDrop } from '../../forms/FileDrop';
 import { Field } from '../../forms/Field';
 import { Form, useForm } from '../../forms/Form';
-import { ResourceList } from '../../ResourceList';
+import { FilterSelect, ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
 import { Badge, DetailRows, Message, Modal, Spinner, StatusText, Tabs, errorText } from '../../ui';
 import { useSelection } from '../DashboardContext';
@@ -46,6 +46,49 @@ const NEW_MODEL_TABS = [
     { id: 'huggingface', label: 'Pull from Hugging Face' },
 ];
 
+const FALLBACK_ARCHITECTURES = [
+    { value: 'LLM', label: 'LLM', description: 'Autoregressive language models (Qwen, Llama, Mistral, DeepSeek, GGUF)' },
+    { value: 'DLLM', label: 'dLLM', description: 'Diffusion language models (LLaDA, Dream, Mercury, MDLM)' },
+    { value: 'LNN', label: 'LNN', description: 'Liquid Neural Networks & LFM (LiquidAI, LTC, CfC)' },
+    { value: 'SSM', label: 'SSM / Hybrid', description: 'State-space & recurrent models (Mamba, Jamba, RWKV)' },
+    { value: 'VLM', label: 'VLM / Multimodal', description: 'Vision & audio-language models (Gemma-4, Qwen-VL, LLaVA)' },
+    { value: 'DIFFUSION', label: 'Diffusion', description: 'Image & video generators (SD-Turbo, SDXL, Flux, ControlNet)' },
+    { value: 'AUDIO', label: 'Audio / Speech', description: 'ASR, TTS & audio synthesis (Whisper, Kokoro, XTTS)' },
+    { value: 'EMBEDDING', label: 'Embedding', description: 'Dense encoders & rerankers for RAG (BGE, E5, Nomic)' },
+    { value: 'OTHER', label: 'Other', description: 'Custom or general-purpose architectures' },
+];
+
+const FALLBACK_TASKS = [
+    { value: 'text-generation', label: 'Text Generation' },
+    { value: 'text-to-image', label: 'Image Generation' },
+    { value: 'image-text-to-text', label: 'Multimodal / Vision' },
+    { value: 'feature-extraction', label: 'Embeddings / RAG' },
+    { value: 'automatic-speech-recognition', label: 'Speech (ASR)' },
+    { value: 'text-to-speech', label: 'Audio / TTS' },
+    { value: 'text-classification', label: 'Text Classification' },
+    { value: 'image-classification', label: 'Image Classification' },
+    { value: 'video-generation', label: 'Video Generation' },
+    { value: 'other', label: 'Other' },
+];
+
+const ARCH_TONE = {
+    LLM: 'info',
+    DLLM: 'warning',
+    LNN: 'success',
+    SSM: 'info',
+    VLM: 'warning',
+    DIFFUSION: 'success',
+    AUDIO: 'neutral',
+    EMBEDDING: 'neutral',
+    OTHER: 'neutral',
+};
+
+const archLabel = (value, list = FALLBACK_ARCHITECTURES) =>
+    list.find((item) => item.value === value)?.label || value || 'Other';
+
+const taskLabel = (value, list = FALLBACK_TASKS) =>
+    list.find((item) => item.value === value)?.label || value || 'Other';
+
 function formatBytes(bytes) {
     if (!bytes) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -72,19 +115,53 @@ function splitPatterns(raw) {
         .filter(Boolean);
 }
 
-function CreateAiModelForm({ onCreated }) {
-    const form = useForm({ name: '', is_public: false }, validator({ name: [rules.required] }));
+function CreateAiModelForm({ architectures, tasks, onCreated }) {
+    const form = useForm(
+        { name: '', architecture: '', task: '', is_public: false },
+        validator({ name: [rules.required] }),
+    );
     const [files, setFiles] = useState([]);
     const { progress, upload } = useUpload();
 
     const create = async () => {
-        const { name, is_public } = form.values;
-        onCreated(await upload((onProgress) => aiModels.createWithFiles({ name: name.trim(), is_public, files }, onProgress)));
+        const { name, architecture, task, is_public } = form.values;
+        onCreated(
+            await upload((onProgress) =>
+                aiModels.createWithFiles(
+                    {
+                        name: name.trim(),
+                        is_public,
+                        architecture: architecture || undefined,
+                        task: task || undefined,
+                        files,
+                    },
+                    onProgress,
+                ),
+            ),
+        );
     };
 
     return (
         <Form title="NEW AI MODEL" onSubmit={create} submitLabel="CREATE" disabled={!form.isValid}>
             <Field {...form.field('name')} label="NAME" />
+            <Field
+                {...form.field('architecture')}
+                type="select"
+                label="MODEL FAMILY / ARCHITECTURE"
+                options={[
+                    { value: '', label: 'Auto-detect from name' },
+                    ...architectures.map((a) => ({ value: a.value, label: `${a.label} — ${a.description || a.value}` })),
+                ]}
+            />
+            <Field
+                {...form.field('task')}
+                type="select"
+                label="USE CASE / TASK"
+                options={[
+                    { value: '', label: 'Auto-detect from family / name' },
+                    ...tasks.map((t) => ({ value: t.value, label: t.label })),
+                ]}
+            />
             <Field {...form.field('is_public')} type="checkbox" label="Public (every user can see and use it)" />
             <FileDrop name="ai-files" label="FILES" files={files} onChange={setFiles} multiple folder />
             <UploadProgress value={progress} />
@@ -92,9 +169,39 @@ function CreateAiModelForm({ onCreated }) {
     );
 }
 
-function PullHuggingFacePanel({ onPulled }) {
+function CategorizeAiModelForm({ model, architectures, tasks, onSaved }) {
+    const form = useForm({
+        architecture: model.architecture || 'OTHER',
+        task: model.task || 'other',
+    });
+
+    const save = async () => {
+        await onSaved({ architecture: form.values.architecture, task: form.values.task });
+    };
+
+    return (
+        <Form title={`CATEGORIZE ${model.name}`} onSubmit={save} submitLabel="SAVE CATEGORY">
+            <Field
+                {...form.field('architecture')}
+                type="select"
+                label="MODEL FAMILY / ARCHITECTURE"
+                options={architectures.map((a) => ({ value: a.value, label: `${a.label} — ${a.description || a.value}` }))}
+            />
+            <Field
+                {...form.field('task')}
+                type="select"
+                label="USE CASE / TASK"
+                options={tasks.map((t) => ({ value: t.value, label: t.label }))}
+            />
+        </Form>
+    );
+}
+
+function PullHuggingFacePanel({ architectures, tasks, onPulled }) {
     const [query, setQuery] = useState('');
     const [task, setTask] = useState('');
+    const [modelArch, setModelArch] = useState('');
+    const [modelTask, setModelTask] = useState('');
     const [results, setResults] = useState([]);
     const [loading, setLoading] = useState(false);
     const [searchError, setSearchError] = useState(null);
@@ -161,6 +268,8 @@ function PullHuggingFacePanel({ onPulled }) {
                 background: true,
             };
             if (name.trim()) payload.name = name.trim();
+            if (modelArch) payload.architecture = modelArch;
+            if (modelTask || selected?.pipeline_tag) payload.task = modelTask || selected.pipeline_tag;
             const allow = splitPatterns(allowPatterns);
             const ignore = splitPatterns(ignorePatterns);
             if (allow.length) payload.allow_patterns = allow;
@@ -315,6 +424,28 @@ function PullHuggingFacePanel({ onPulled }) {
                         placeholder={activeRepoId || 'Defaults to repository ID'}
                     />
                     <Field
+                        name="hf_architecture"
+                        type="select"
+                        label="MODEL FAMILY / ARCHITECTURE"
+                        value={modelArch}
+                        onChange={setModelArch}
+                        options={[
+                            { value: '', label: 'Auto-detect from repository' },
+                            ...architectures.map((a) => ({ value: a.value, label: a.label })),
+                        ]}
+                    />
+                    <Field
+                        name="hf_model_task"
+                        type="select"
+                        label="USE CASE / TASK"
+                        value={modelTask}
+                        onChange={setModelTask}
+                        options={[
+                            { value: '', label: 'Auto-detect from Hugging Face' },
+                            ...tasks.map((t) => ({ value: t.value, label: t.label })),
+                        ]}
+                    />
+                    <Field
                         name="hf_revision"
                         label="REVISION"
                         value={revision}
@@ -369,7 +500,7 @@ function PullHuggingFacePanel({ onPulled }) {
     );
 }
 
-function NewAiModelModal({ initialTab = 'upload', onCreated, onPulled }) {
+function NewAiModelModal({ initialTab = 'upload', architectures, tasks, onCreated, onPulled }) {
     const [tab, setTab] = useState(initialTab);
 
     return (
@@ -378,9 +509,9 @@ function NewAiModelModal({ initialTab = 'upload', onCreated, onPulled }) {
                 <Tabs tabs={NEW_MODEL_TABS} active={tab} onChange={setTab} label="Add AI Model Source" />
             </div>
             {tab === 'upload' ? (
-                <CreateAiModelForm onCreated={onCreated} />
+                <CreateAiModelForm architectures={architectures} tasks={tasks} onCreated={onCreated} />
             ) : (
-                <PullHuggingFacePanel onPulled={onPulled} />
+                <PullHuggingFacePanel architectures={architectures} tasks={tasks} onPulled={onPulled} />
             )}
         </div>
     );
@@ -458,6 +589,18 @@ const fileName = (model, key) => (key.startsWith(model.path) ? key.slice(model.p
 
 const columns = [
     { label: 'Name', value: (model) => model.name },
+    {
+        label: 'Family',
+        value: (model) => archLabel(model.architecture),
+        render: (model) => (
+            <Badge tone={ARCH_TONE[model.architecture] || 'neutral'}>{archLabel(model.architecture)}</Badge>
+        ),
+    },
+    {
+        label: 'Use Case',
+        value: (model) => taskLabel(model.task),
+        render: (model) => <Badge tone="neutral">{taskLabel(model.task)}</Badge>,
+    },
     { label: 'Size', value: (model) => (model.size_bytes != null ? formatBytes(model.size_bytes) : '-') },
     { label: 'Visibility', value: (model) => (model.is_public ? 'Public' : 'Private') },
     { label: 'Owner', value: (model) => `user #${model.user_id}` },
@@ -469,6 +612,29 @@ const AIModelsDashboard = () => {
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
     const owns = useCanManage();
+    const [taxonomy, setTaxonomy] = useState(null);
+    const [taxReload, setTaxReload] = useState(0);
+
+    useEffect(() => {
+        let active = true;
+        aiModels
+            .taxonomy()
+            .then((data) => {
+                if (active) setTaxonomy(data);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [list.items.length, taxReload]);
+
+    const architectures = taxonomy?.architectures?.length ? taxonomy.architectures : FALLBACK_ARCHITECTURES;
+    const tasks = taxonomy?.tasks?.length ? taxonomy.tasks : FALLBACK_TASKS;
+    const activeArch = list.query.filters.architecture || '';
+
+    const selectArchitecture = (value) => {
+        list.fetchPage({ page: 1, filters: { architecture: value } });
+    };
 
     const togglePublic = run(async (model) => {
         await list.update(model.id, { is_public: !model.is_public });
@@ -478,16 +644,22 @@ const AIModelsDashboard = () => {
     const actions = (model) =>
         owns(model)
             ? [
-                  { label: model.is_public ? 'Make private' : 'Make public', onClick: togglePublic },
-                  { label: 'Rename', onClick: () => open('rename', model) },
-                  { label: 'Share', onClick: () => open('share', model) },
+                  { label: 'Categorize', icon: 'fa-tags', onClick: () => open('categorize', model) },
+                  { label: model.is_public ? 'Make private' : 'Make public', icon: 'fa-globe', onClick: togglePublic },
+                  { label: 'Rename', icon: 'fa-pen', onClick: () => open('rename', model) },
+                  { label: 'Share', icon: 'fa-share-nodes', onClick: () => open('share', model) },
                   {
                       label: 'Delete',
+                      icon: 'fa-trash',
                       className: 'delete-button',
-                      onClick: run(deleteAction(list, { label: 'AI model', selectedId, select })),
+                      onClick: run(async (item) => {
+                          const msg = await deleteAction(list, { label: 'AI model', selectedId, select })(item);
+                          setTaxReload((n) => n + 1);
+                          return msg;
+                      }),
                   },
               ]
-            : [{ label: 'Share', onClick: () => open('share', model) }];
+            : [{ label: 'Share', icon: 'fa-share-nodes', onClick: () => open('share', model) }];
 
     const renderDetails = (model) => (
         <>
@@ -496,6 +668,27 @@ const AIModelsDashboard = () => {
                 rows={[
                     ['ID', model.id],
                     ['Name', model.name],
+                    [
+                        'Model Family',
+                        <Badge key="arch" tone={ARCH_TONE[model.architecture] || 'neutral'}>
+                            {archLabel(model.architecture, architectures)}
+                        </Badge>,
+                    ],
+                    ['Use Case', <Badge key="task" tone="neutral">{taskLabel(model.task, tasks)}</Badge>],
+                    ...(model.tags?.length
+                        ? [
+                              [
+                                  'Tags',
+                                  <span key="tags" className="model-tags-list">
+                                      {model.tags.map((t) => (
+                                          <Badge key={t} tone="neutral">
+                                              {t}
+                                          </Badge>
+                                      ))}
+                                  </span>,
+                              ],
+                          ]
+                        : []),
                     ['Size', model.size_bytes != null ? formatBytes(model.size_bytes) : '-'],
                     ['Visibility', model.is_public ? 'Public' : 'Private'],
                     ['Owner', `user #${model.user_id}`],
@@ -526,32 +719,83 @@ const AIModelsDashboard = () => {
     const finishModelAdd = (model) => {
         close();
         list.refresh();
+        setTaxReload((n) => n + 1);
         select(model.id);
     };
 
+    const toolbar = (
+        <FilterSelect
+            resource={list}
+            name="task"
+            allLabel="All use cases"
+            label="Filter by use case"
+            options={tasks.map((t) => ({
+                value: t.value,
+                label: t.count != null ? `${t.label} (${t.count})` : t.label,
+            }))}
+        />
+    );
+
     return (
         <>
-            <StorageSummaryBar section="ai_models" reloadKey={list.items.length} />
+            <StorageSummaryBar section="ai_models" reloadKey={list.items.length + taxReload} />
+            <nav className="model-taxonomy-tabs" aria-label="AI model families">
+                <button
+                    type="button"
+                    className={`model-taxonomy-tabs__pill${activeArch === '' ? ' is-active' : ''}`}
+                    onClick={() => selectArchitecture('')}
+                >
+                    <span>All</span>
+                    {taxonomy?.total != null && <span className="model-taxonomy-tabs__count">{taxonomy.total}</span>}
+                </button>
+                {architectures.map((arch) => (
+                    <button
+                        key={arch.value}
+                        type="button"
+                        title={arch.description}
+                        className={`model-taxonomy-tabs__pill${activeArch === arch.value ? ' is-active' : ''}`}
+                        onClick={() => selectArchitecture(arch.value)}
+                    >
+                        <span>{arch.label}</span>
+                        {arch.count != null && <span className="model-taxonomy-tabs__count">{arch.count}</span>}
+                    </button>
+                ))}
+            </nav>
             <ResourceList
                 title="AI Models"
                 resource={list}
                 notice={notice}
                 columns={columns}
                 actions={actions}
+                toolbar={toolbar}
                 selectedId={selectedId}
                 onSelect={select}
                 renderDetails={renderDetails}
                 onCreate={() => open('create')}
                 createLabel="New AI Model"
-                emptyText="No AI models yet."
+                emptyText="No AI models match this category."
             />
             {modal && (
                 <Modal onClose={close}>
                     {modal.type === 'create' && (
                         <NewAiModelModal
                             initialTab="upload"
+                            architectures={architectures}
+                            tasks={tasks}
                             onCreated={finishModelAdd}
                             onPulled={({ model }) => finishModelAdd(model)}
+                        />
+                    )}
+                    {modal.type === 'categorize' && (
+                        <CategorizeAiModelForm
+                            model={modal.item}
+                            architectures={architectures}
+                            tasks={tasks}
+                            onSaved={async (patch) => {
+                                await list.update(modal.item.id, patch);
+                                setTaxReload((n) => n + 1);
+                                close();
+                            }}
                         />
                     )}
                     {modal.type === 'rename' && (

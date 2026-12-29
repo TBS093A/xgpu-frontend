@@ -82,7 +82,7 @@ function ProjectDetails({ project, organizationName, groupOptions, onChanged }) 
             />
             <Tabs tabs={tabs} active={tab} onChange={setTab} label="Project sections" />
             <div className="tab-panel">
-                {tab === 'usage' && <QuotasSection project={project} canManage={canManage} />}
+                {tab === 'usage' && <QuotasSection project={project} canManage={canManage} onProjectChanged={onChanged} />}
                 {tab === 'budget' && <BudgetSection project={project} canManage={canManage} />}
                 {tab === 'members' && <MembersSection project={project} canManage={canManage} members={members} />}
                 {tab === 'secrets' && <SecretsSection project={project} canManage={canManage} />}

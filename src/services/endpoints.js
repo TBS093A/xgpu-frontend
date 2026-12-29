@@ -154,4 +154,17 @@ export const endpoints = {
 
     /** OpenAI-compatible live SSE streaming chat completion. */
     streamChatCompletions,
+
+    /** OpenAI-compatible model catalog (GET /v1/models). */
+    openaiModels: () => client.get('/v1/models').then(data),
+
+    /** Per-endpoint scoped API keys (xgpu_ep_...) for external OpenAI clients. */
+    keys: {
+        list: (endpointId) => client.get(`${resource.itemPath(endpointId)}/keys`).then(data),
+        create: (endpointId, body) => client.post(`${resource.itemPath(endpointId)}/keys`, body).then(data),
+        rotate: (endpointId, keyId) =>
+            client.post(`${resource.itemPath(endpointId)}/keys/${encodeURIComponent(keyId)}/rotate`).then(data),
+        revoke: (endpointId, keyId) =>
+            client.delete(`${resource.itemPath(endpointId)}/keys/${encodeURIComponent(keyId)}`).then(data),
+    },
 };

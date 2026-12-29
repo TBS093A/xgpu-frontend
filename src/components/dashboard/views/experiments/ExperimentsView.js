@@ -15,6 +15,7 @@ import { useDashboard, useSelection } from '../../DashboardContext';
 import { useActionRunner, useModal } from '../../common';
 import { useProjectNames } from '../../projectOptions';
 import { ExperimentForm, RegisterFromRunForm, RunForm } from './ExperimentForms';
+import { EvalArenaModal } from './EvalArenaModal';
 import { MetricChart } from './MetricChart';
 import { tagList } from './RecentWorkspace';
 
@@ -677,22 +678,33 @@ const ExperimentsDashboard = () => {
         [projectName],
     );
 
-    const toolbar =
-        projectIds.length > 1 ? (
-            <select
-                className="status-filter"
-                aria-label="Filter experiments by project"
-                value={resource.query.filters.project_id || ''}
-                onChange={(e) => resource.fetchPage({ page: 1, filters: { project_id: e.target.value } })}
+    const toolbar = (
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+                type="button"
+                className="xg-btn xg-btn--secondary xg-btn--sm"
+                onClick={() => open('arena')}
+                data-testid="launch-eval-arena-btn"
             >
-                <option value="">All projects</option>
-                {projectIds.map((pid) => (
-                    <option key={pid} value={pid}>
-                        {projectName(pid)}
-                    </option>
-                ))}
-            </select>
-        ) : null;
+                <i className="fas fa-trophy" aria-hidden="true" /> Eval Arena
+            </button>
+            {projectIds.length > 1 && (
+                <select
+                    className="status-filter"
+                    aria-label="Filter experiments by project"
+                    value={resource.query.filters.project_id || ''}
+                    onChange={(e) => resource.fetchPage({ page: 1, filters: { project_id: e.target.value } })}
+                >
+                    <option value="">All projects</option>
+                    {projectIds.map((pid) => (
+                        <option key={pid} value={pid}>
+                            {projectName(pid)}
+                        </option>
+                    ))}
+                </select>
+            )}
+        </div>
+    );
 
     return (
         <>
@@ -720,15 +732,25 @@ const ExperimentsDashboard = () => {
                 )}
             />
             {modal && (
-                <Modal onClose={close} label="New experiment">
-                    <ExperimentForm
-                        onCreated={(experiment) => {
-                            resource.upserted({ ...experiment, run_count: 0, latest_run_at: null });
-                            close();
-                            select(experiment.id);
-                            resource.refresh();
-                        }}
-                    />
+                <Modal onClose={close} label={modal.type === 'arena' ? 'Eval Arena' : 'New experiment'}>
+                    {modal.type === 'arena' ? (
+                        <EvalArenaModal
+                            onExperimentLogged={(expId) => {
+                                close();
+                                resource.refresh();
+                                select(expId);
+                            }}
+                        />
+                    ) : (
+                        <ExperimentForm
+                            onCreated={(experiment) => {
+                                resource.upserted({ ...experiment, run_count: 0, latest_run_at: null });
+                                close();
+                                select(experiment.id);
+                                resource.refresh();
+                            }}
+                        />
+                    )}
                 </Modal>
             )}
         </>

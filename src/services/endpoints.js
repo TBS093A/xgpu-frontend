@@ -148,6 +148,9 @@ export const endpoints = {
     /** Launch an inference stress test / throughput benchmark wave against an endpoint. */
     benchmark: (id, body) => client.post(`${resource.itemPath(id)}/benchmark`, body).then(data),
 
+    /** Auto-Optimizer & GPU Profiler: recommend runtime, quantization, sharding & draft model. */
+    optimizePlan: (body) => client.post('/endpoints/optimize-plan', body).then(data),
+
     /** OpenAI-compatible non-streaming chat completion. */
     chatCompletions: (model, body) =>
         client.post('/v1/chat/completions', { wait_seconds: 300, ...body, model, stream: false }).then(data),

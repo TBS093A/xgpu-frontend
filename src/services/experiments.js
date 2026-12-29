@@ -32,6 +32,10 @@ export const experiments = {
     manifest: (runId) => client.get(`${runPath(runId)}/manifest`).then(data),
     /** { cloned_from_run_id, run_id, clone_spec } */
     clone: (runId) => client.post(`${runPath(runId)}/clone`).then(data),
+
+    /** Eval Arena (LLM-as-a-Judge + deterministic rubrics). */
+    arenaRubrics: () => client.get('/experiments/v1/arena/rubrics').then(data),
+    runArena: (body) => client.post('/experiments/v1/arena/run', body).then(data),
 };
 
 export const modelRegistry = {

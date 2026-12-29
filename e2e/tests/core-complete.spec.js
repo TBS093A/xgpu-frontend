@@ -233,3 +233,36 @@ test('Serving scoped OpenAI API keys, Embeddings Cosine Similarity Try It, Pipel
         expect(body.result?.isError).toBeFalsy();
     }
 });
+
+test('Auto-Optimizer GPU Profiler in Serving & Eval Arena modal in Experiments', async ({
+    page,
+    backend,
+    signIn,
+}) => {
+    const eve = await backend.user('eveopt');
+    await backend.node(eve, { name: unique('rtx'), capabilities: ['inference-server'] });
+
+    const ggufModel = await backend.post(eve, '/ai/models', {
+        name: 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf',
+        architecture: 'LLM',
+        task: 'text-generation',
+    });
+
+    await signIn(eve, 'view=serving');
+    await page.click('.create-button');
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('#field-ai_model_id').selectOption(String(ggufModel.id));
+    await dialog.getByTestId('auto-optimize-btn').click();
+    const planCard = dialog.getByTestId('auto-optimize-plan');
+    await expect(planCard).toBeVisible();
+    await expect(planCard).toContainText('single_gpu');
+    await expect(dialog.locator('#field-runtime')).toHaveValue('llama-cpp');
+    await page.keyboard.press('Escape');
+
+    // Eval Arena modal opens cleanly from Experiments toolbar
+    await signIn(eve, 'view=experiments');
+    await page.getByTestId('launch-eval-arena-btn').click();
+    const arenaModal = page.getByTestId('eval-arena-modal');
+    await expect(arenaModal).toBeVisible();
+    await expect(arenaModal).toContainText('Model Evaluation Arena (LLM-as-a-Judge)');
+});

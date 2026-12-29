@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 const MENU_MIN_WIDTH = 188;
@@ -8,39 +8,47 @@ const isDangerAction = (action) =>
     Boolean(action.danger) ||
     (typeof action.className === 'string' && /(delete|danger|remove)/i.test(action.className));
 
+function computePosition(triggerEl, menuEl, itemCount) {
+    if (!triggerEl || typeof window === 'undefined') return { top: 0, left: 0 };
+    const rect = triggerEl.getBoundingClientRect();
+    const menuWidth = menuEl ? Math.max(menuEl.offsetWidth, MENU_MIN_WIDTH) : MENU_MIN_WIDTH;
+    const menuHeight = menuEl ? menuEl.offsetHeight : itemCount * 36 + 16;
+
+    let left = rect.right - menuWidth;
+    if (left < VIEWPORT_PAD) left = Math.min(rect.left, window.innerWidth - menuWidth - VIEWPORT_PAD);
+    if (left + menuWidth > window.innerWidth - VIEWPORT_PAD) {
+        left = Math.max(VIEWPORT_PAD, window.innerWidth - menuWidth - VIEWPORT_PAD);
+    }
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    let top = rect.bottom + 4;
+    if (spaceBelow < menuHeight + VIEWPORT_PAD && rect.top > menuHeight + VIEWPORT_PAD) {
+        top = rect.top - menuHeight - 4;
+    }
+    top = Math.max(VIEWPORT_PAD, Math.min(top, window.innerHeight - menuHeight - VIEWPORT_PAD));
+    return { top, left };
+}
+
 /**
  * Compact kebab (`⋮`) button that opens a floating, viewport-aware popup menu of row actions.
  * Rendered via a portal to document.body so `.table-scroll` overflow never clips the dropdown.
  */
 export function RowActionsMenu({ actions, item, ariaLabel = 'Row actions' }) {
     const [open, setOpen] = useState(false);
-    const [pos, setPos] = useState({ top: 0, left: 0, ready: false });
+    const [pos, setPos] = useState({ top: 0, left: 0 });
     const triggerRef = useRef(null);
     const menuRef = useRef(null);
 
     const items = (typeof actions === 'function' ? actions(item) : actions || []).filter(Boolean);
 
+    const reposition = useCallback(() => {
+        if (!triggerRef.current) return;
+        setPos(computePosition(triggerRef.current, menuRef.current, items.length));
+    }, [items.length]);
+
     useLayoutEffect(() => {
-        if (!open || !triggerRef.current) return;
-        const rect = triggerRef.current.getBoundingClientRect();
-        const menuEl = menuRef.current;
-        const menuWidth = menuEl ? Math.max(menuEl.offsetWidth, MENU_MIN_WIDTH) : MENU_MIN_WIDTH;
-        const menuHeight = menuEl ? menuEl.offsetHeight : items.length * 36 + 16;
-
-        let left = rect.right - menuWidth;
-        if (left < VIEWPORT_PAD) left = Math.min(rect.left, window.innerWidth - menuWidth - VIEWPORT_PAD);
-        if (left + menuWidth > window.innerWidth - VIEWPORT_PAD) {
-            left = Math.max(VIEWPORT_PAD, window.innerWidth - menuWidth - VIEWPORT_PAD);
-        }
-
-        const spaceBelow = window.innerHeight - rect.bottom;
-        let top = rect.bottom + 4;
-        if (spaceBelow < menuHeight + VIEWPORT_PAD && rect.top > menuHeight + VIEWPORT_PAD) {
-            top = rect.top - menuHeight - 4;
-        }
-        top = Math.max(VIEWPORT_PAD, Math.min(top, window.innerHeight - menuHeight - VIEWPORT_PAD));
-        setPos({ top, left, ready: true });
-    }, [open, items.length]);
+        if (open) reposition();
+    }, [open, reposition]);
 
     useEffect(() => {
         if (!open) return undefined;
@@ -54,19 +62,18 @@ export function RowActionsMenu({ actions, item, ariaLabel = 'Row actions' }) {
                 triggerRef.current?.focus();
             }
         };
-        const onCloseOnScroll = () => setOpen(false);
 
         document.addEventListener('mousedown', onPointerDown, true);
         document.addEventListener('keydown', onKeyDown);
-        window.addEventListener('scroll', onCloseOnScroll, true);
-        window.addEventListener('resize', onCloseOnScroll);
+        window.addEventListener('scroll', reposition, true);
+        window.addEventListener('resize', reposition);
         return () => {
             document.removeEventListener('mousedown', onPointerDown, true);
             document.removeEventListener('keydown', onKeyDown);
-            window.removeEventListener('scroll', onCloseOnScroll, true);
-            window.removeEventListener('resize', onCloseOnScroll);
+            window.removeEventListener('scroll', reposition, true);
+            window.removeEventListener('resize', reposition);
         };
-    }, [open]);
+    }, [open, reposition]);
 
     if (!items.length) return null;
 
@@ -101,11 +108,7 @@ export function RowActionsMenu({ actions, item, ariaLabel = 'Row actions' }) {
             ref={menuRef}
             role="menu"
             className="row-actions-menu__popover"
-            style={{
-                top: `${pos.top}px`,
-                left: `${pos.left}px`,
-                visibility: pos.ready ? 'visible' : 'hidden',
-            }}
+            style={{ top: `${pos.top}px`, left: `${pos.left}px` }}
             onClick={(event) => event.stopPropagation()}
         >
             {regular.map(renderOption)}
@@ -126,6 +129,9 @@ export function RowActionsMenu({ actions, item, ariaLabel = 'Row actions' }) {
                 title={ariaLabel}
                 onClick={(event) => {
                     event.stopPropagation();
+                    if (!open && triggerRef.current) {
+                        setPos(computePosition(triggerRef.current, null, items.length));
+                    }
                     setOpen((prev) => !prev);
                 }}
             >

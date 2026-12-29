@@ -66,14 +66,16 @@ test('a model version is registered, promoted and traced', async ({ page, backen
     const version = details.locator('tr', { hasText: 'v1' });
     await expect(version).toContainText('STAGING');
 
-    await version.getByRole('button', { name: 'Promote' }).click();
+    await version.getByRole('button', { name: 'Row actions' }).click();
+    await page.getByRole('menuitem', { name: 'Promote' }).click();
     await dialog.locator('#field-alias').fill('prod');
     await submitIn(dialog);
     await expect(dialog).toHaveCount(0);
     await expect(version).toContainText('PRODUCTION');
     await expect(version).toContainText('prod');
 
-    await version.getByRole('button', { name: 'Lineage' }).click();
+    await version.getByRole('button', { name: 'Row actions' }).click();
+    await page.getByRole('menuitem', { name: 'Lineage' }).click();
     await expect(dialog).toContainText('captioner');
     await expect(dialog).toContainText('trained from scratch');
 });

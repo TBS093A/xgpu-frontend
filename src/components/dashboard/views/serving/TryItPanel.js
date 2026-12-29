@@ -204,6 +204,8 @@ function TextChatPlayground({ endpoint, outputMode }) {
                                       chunks: res.chunks,
                                       revision_id: res.revision_id,
                                       finish_reason: res.finish_reason,
+                                      usage: res.usage || res.output?.usage || null,
+                                      timings: res.timings || res.output?.timings || null,
                                   },
                               }
                             : m,
@@ -226,7 +228,13 @@ function TextChatPlayground({ endpoint, outputMode }) {
                                   content,
                                   raw: res,
                                   streaming: false,
-                                  meta: { elapsedMs, revision_id: res.revision_id },
+                                  meta: {
+                                      elapsedMs,
+                                      revision_id: res.revision_id,
+                                      usage: res.usage || null,
+                                      timings: res.timings || null,
+                                      ttftMs: res.timings?.ttft_ms ?? null,
+                                  },
                               }
                             : m,
                     ),
@@ -353,7 +361,18 @@ function TextChatPlayground({ endpoint, outputMode }) {
                                 <strong>{msg.role === 'user' ? 'You' : endpoint.name}</strong>
                                 {msg.meta && (
                                     <span className="try-it-msg__meta">
+                                        {(msg.meta.timings?.decode_tokens_per_second || msg.meta.timings?.tokens_per_second) > 0 && (
+                                            <strong style={{ color: '#22c55e', marginRight: 6 }}>
+                                                {Number(
+                                                    msg.meta.timings.decode_tokens_per_second || msg.meta.timings.tokens_per_second,
+                                                ).toFixed(1)}{' '}
+                                                tok/s
+                                            </strong>
+                                        )}
                                         {msg.meta.ttftMs != null && `TTFT ${(msg.meta.ttftMs / 1000).toFixed(2)}s · `}
+                                        {msg.meta.usage &&
+                                            `${msg.meta.usage.prompt_tokens ?? 0} in / ${msg.meta.usage.completion_tokens ?? 0} out tok · `}
+                                        {msg.meta.timings?.peak_vram_mb != null && `${msg.meta.timings.peak_vram_mb} MB VRAM · `}
                                         {msg.meta.elapsedMs != null && `${(msg.meta.elapsedMs / 1000).toFixed(2)}s`}
                                         {msg.meta.chunks ? ` · ${msg.meta.chunks} chunks` : ''}
                                         {msg.meta.finish_reason && msg.meta.finish_reason !== 'stop'

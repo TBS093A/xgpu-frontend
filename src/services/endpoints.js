@@ -75,6 +75,8 @@ async function streamChatCompletions(model, body, { onChunk, onMeta, signal } = 
     let finishReason = null;
     let chunks = 0;
     let ttftMs = null;
+    let usage = null;
+    let timings = null;
 
     const processLine = (rawLine) => {
         const line = rawLine.trim();
@@ -89,6 +91,8 @@ async function streamChatCompletions(model, body, { onChunk, onMeta, signal } = 
         }
         if (evt.id) requestId = evt.id;
         if (evt.error) throw new Error(String(evt.error));
+        if (evt.usage) usage = evt.usage;
+        if (evt.timings) timings = evt.timings;
         const choice = evt.choices?.[0];
         const delta = choice?.delta?.content;
         if (delta) {
@@ -115,9 +119,11 @@ async function streamChatCompletions(model, body, { onChunk, onMeta, signal } = 
         revision_id: revisionId,
         status: 'DONE',
         finish_reason: finishReason || 'stop',
-        output: { text: fullText },
+        output: { text: fullText, ...(usage ? { usage } : {}), ...(timings ? { timings } : {}) },
+        usage,
+        timings,
         chunks,
-        ttftMs,
+        ttftMs: timings?.ttft_ms ?? ttftMs,
         elapsedMs: Math.round(performance.now() - startedAt),
     };
 }

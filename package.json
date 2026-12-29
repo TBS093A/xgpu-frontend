@@ -25,7 +25,8 @@
     "react": "^18",
     "react-dom": "^18",
     "react-redux": "^9.2.0",
-    "sass": "^1.32.7"
+    "sass": "^1.32.7",
+    "three": "^0.188.0"
   },
   "overrides": {
     "cross-spawn@^6": "6.0.7",

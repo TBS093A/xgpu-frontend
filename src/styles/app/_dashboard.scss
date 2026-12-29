@@ -757,3 +757,345 @@
     gap: $xg-space-2;
     align-items: center;
 }
+
+// --- row kebab actions menu -----------------------------------------------------------------------------------
+
+.actions-column,
+.actions-cell {
+    width: 56px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.row-actions-menu {
+    display: inline-flex;
+    justify-content: flex-end;
+
+    &__trigger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 1px solid $xg-border;
+        border-radius: $xg-radius-sm;
+        background: $xg-surface-sunken;
+        color: $xg-text-muted;
+        cursor: pointer;
+        transition: border-color $xg-duration-fast $xg-ease, color $xg-duration-fast $xg-ease,
+            background $xg-duration-fast $xg-ease;
+
+        &:hover,
+        &.is-open {
+            color: $xg-text;
+            border-color: $xg-border-brand;
+            background: $xg-surface-raised;
+        }
+    }
+
+    &__popover {
+        position: fixed;
+        z-index: 1200;
+        min-width: 188px;
+        max-width: 260px;
+        padding: 6px;
+        background: $xg-surface-raised;
+        border: 1px solid $xg-border-strong;
+        border-radius: $xg-radius-md;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    &__item {
+        display: flex;
+        align-items: center;
+        gap: $xg-space-2;
+        width: 100%;
+        padding: 7px 10px;
+        border: none;
+        border-radius: $xg-radius-sm;
+        background: transparent;
+        color: $xg-text;
+        font-size: $xg-text-sm;
+        text-align: left;
+        cursor: pointer;
+        transition: background $xg-duration-fast $xg-ease, color $xg-duration-fast $xg-ease;
+
+        &:hover:not(:disabled) {
+            background: rgba($xg-accent-bright, 0.14);
+            color: $xg-accent-bright;
+        }
+
+        &:disabled {
+            opacity: 0.48;
+            cursor: not-allowed;
+        }
+
+        &.is-danger {
+            color: $xg-danger;
+
+            &:hover:not(:disabled) {
+                background: rgba($xg-danger, 0.14);
+                color: $xg-danger;
+            }
+        }
+    }
+
+    &__icon {
+        width: 14px;
+        text-align: center;
+        font-size: 12px;
+        opacity: 0.85;
+    }
+
+    &__label {
+        flex: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    &__lock {
+        font-size: 11px;
+        opacity: 0.7;
+    }
+
+    &__divider {
+        height: 1px;
+        margin: 4px 2px;
+        background: $xg-border;
+    }
+}
+
+// --- storage usage & capacity bar -----------------------------------------------------------------------------
+
+.storage-summary-bar {
+    margin-bottom: $xg-space-4;
+    padding: $xg-space-3 $xg-space-4;
+    background: $xg-surface-raised;
+    border: 1px solid $xg-border;
+    border-radius: $xg-radius-md;
+
+    &__metrics {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: $xg-space-5;
+    }
+
+    &__item {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 150px;
+    }
+
+    &__capacity {
+        flex: 1 1 280px;
+    }
+
+    &__cap-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: $xg-space-2;
+    }
+
+    &__label {
+        font-size: $xg-text-xs;
+        color: $xg-text-muted;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+
+        i {
+            margin-right: 4px;
+            color: $xg-accent-bright;
+        }
+    }
+
+    &__value {
+        font-size: $xg-text-sm;
+        color: $xg-text;
+
+        small {
+            font-weight: 400;
+            color: $xg-text-muted;
+        }
+    }
+
+    &__meter {
+        height: 7px;
+        margin-top: 4px;
+        background: $xg-surface-sunken;
+        border: 1px solid $xg-border;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    &__fill {
+        height: 100%;
+        border-radius: 999px;
+        background: $xg-accent-bright;
+        transition: width 0.35s ease;
+
+        &.is-warning {
+            background: #f59e0b;
+        }
+
+        &.is-danger {
+            background: $xg-danger;
+        }
+    }
+}
+
+// --- interactive 3D browser model viewer ----------------------------------------------------------------------
+
+.threed-viewer {
+    margin: $xg-space-3 0 $xg-space-4;
+    background: #0b101b;
+    border: 1px solid $xg-border-strong;
+    border-radius: $xg-radius-md;
+    overflow: hidden;
+
+    &.is-fullscreen {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        border-radius: 0;
+
+        .threed-viewer__stage {
+            flex: 1;
+            height: auto;
+        }
+    }
+
+    &--placeholder {
+        padding: $xg-space-5;
+        background: $xg-surface-sunken;
+        border-style: dashed;
+    }
+
+    &__empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: $xg-space-2;
+        color: $xg-text-muted;
+
+        h4 {
+            margin: 4px 0 0;
+            color: $xg-text;
+        }
+
+        p {
+            margin: 0;
+            max-width: 520px;
+            font-size: $xg-text-sm;
+        }
+    }
+
+    &__hint {
+        color: $xg-text-subtle;
+        font-size: $xg-text-xs;
+    }
+
+    &__toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: $xg-space-2;
+        padding: $xg-space-2 $xg-space-3;
+        background: $xg-surface-raised;
+        border-bottom: 1px solid $xg-border;
+    }
+
+    &__title {
+        font-size: $xg-text-sm;
+        font-weight: 600;
+        color: $xg-text;
+
+        small {
+            color: $xg-text-muted;
+            font-weight: 400;
+        }
+    }
+
+    &__controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    &__btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border: 1px solid $xg-border;
+        border-radius: $xg-radius-sm;
+        background: $xg-surface-sunken;
+        color: $xg-text-muted;
+        font-size: $xg-text-xs;
+        cursor: pointer;
+
+        &:hover,
+        &.is-active {
+            border-color: $xg-border-brand;
+            color: $xg-accent-bright;
+            background: rgba($xg-accent-bright, 0.12);
+        }
+    }
+
+    &__stage {
+        position: relative;
+        width: 100%;
+        height: 360px;
+    }
+
+    &__canvas-host {
+        width: 100%;
+        height: 100%;
+
+        canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+        }
+    }
+
+    &__overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: $xg-space-2;
+        background: rgba(11, 16, 27, 0.78);
+        color: $xg-text;
+        font-size: $xg-text-sm;
+
+        &.is-error {
+            color: $xg-danger;
+            padding: $xg-space-4;
+            text-align: center;
+        }
+    }
+
+    &__footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: $xg-space-2;
+        padding: 6px $xg-space-3;
+        background: $xg-surface-raised;
+        border-top: 1px solid $xg-border;
+        font-size: $xg-text-xs;
+        color: $xg-text-muted;
+    }
+}

@@ -75,7 +75,8 @@ test('an open dataset takes more files until it is sealed', async ({ page, backe
     await expect(details).toContainText('Files (2)');
 
     page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('.item-row', { hasText: 'drafts' }).getByRole('button', { name: 'Seal' }).click();
+    await page.locator('.item-row', { hasText: 'drafts' }).getByRole('button', { name: 'Row actions' }).click();
+    await page.getByRole('menuitem', { name: 'Seal' }).click();
     await expect(details).toContainText('Sealed');
     await expect(details.locator('input.upload_input')).toHaveCount(0);
 });

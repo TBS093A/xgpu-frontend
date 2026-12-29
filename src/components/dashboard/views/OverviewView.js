@@ -5,6 +5,7 @@ import { useAsync } from '../../../hooks/useAsync';
 import { formatDate, shortId } from '../../../utils/format';
 import { EmptyState, Message, ProgressBar, Skeleton, StatCard, StatusText, errorText } from '../../ui';
 import { useDashboard } from '../DashboardContext';
+import { StorageSummaryBar } from '../StorageSummaryBar';
 
 const RECENT_JOBS = 6;
 const total = (page) => page?.total_count ?? 0;
@@ -114,6 +115,8 @@ const OverviewDashboard = () => {
                     ))}
                 </div>
             )}
+
+            <StorageSummaryBar />
 
             <div className="overview-grid">
                 <section className="xg-card">

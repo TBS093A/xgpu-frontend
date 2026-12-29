@@ -1,11 +1,12 @@
 import React from 'react';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
-import { shortId } from '../../../utils/format';
+import { formatBytes, shortId } from '../../../utils/format';
 import { ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
 import { DetailRows, Modal } from '../../ui';
 import { useDashboard, useSelection } from '../DashboardContext';
+import { StorageSummaryBar } from '../StorageSummaryBar';
 import { RenameForm, deleteAction, useActionRunner, useModal } from '../common';
 import { JobForm } from './jobs/JobForm';
 
@@ -58,6 +59,7 @@ function FrameGallery({ files }) {
 
 const columns = [
     { label: 'Name', value: (render) => render.name },
+    { label: 'Size', value: (render) => (render.size_bytes != null ? formatBytes(render.size_bytes) : '-') },
     { label: 'Job', value: (render) => (render.job_id ? shortId(render.job_id) : '-') },
     { label: '3D model', value: (render) => (render.model_id != null ? `#${render.model_id}` : '-') },
 ];
@@ -89,6 +91,7 @@ const RendersDashboard = () => {
                 rows={[
                     ['ID', render.id],
                     ['Name', render.name],
+                    ['Size', render.size_bytes != null ? formatBytes(render.size_bytes) : '-'],
                     ['Storage prefix', render.path],
                     ['Frames', render.files ? frames.length : '...'],
                 ]}
@@ -120,6 +123,7 @@ const RendersDashboard = () => {
 
     return (
         <>
+            <StorageSummaryBar section="renders_3d" reloadKey={list.items.length} />
             <ResourceList
                 title="Renders"
                 resource={list}

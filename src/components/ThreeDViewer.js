@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-const SUPPORTED_EXTENSIONS = new Set(['glb', 'gltf', 'obj', 'stl', 'ply']);
+const SUPPORTED_EXTENSIONS = new Set(['glb', 'gltf', 'obj', 'stl', 'ply', 'splat']);
+const DEFAULT_POINT_SIZE = 0.035;
 
 function collectStats(root) {
     let meshes = 0;
     let vertices = 0;
     let triangles = 0;
+    let points = 0;
     root.traverse((obj) => {
+        if (obj.isPoints && obj.geometry) {
+            const pos = obj.geometry.attributes?.position;
+            if (pos) points += pos.count;
+            return;
+        }
         if (!obj.isMesh || !obj.geometry) return;
         meshes += 1;
         const pos = obj.geometry.attributes?.position;
@@ -14,7 +21,17 @@ function collectStats(root) {
         if (obj.geometry.index) triangles += Math.floor(obj.geometry.index.count / 3);
         else if (pos) triangles += Math.floor(pos.count / 3);
     });
-    return { meshes, vertices, triangles };
+    return { meshes, vertices, triangles, points, isPointCloud: points > 0 && meshes === 0 };
+}
+
+function setPointSize(root, size) {
+    root.traverse((obj) => {
+        if (!obj.isPoints || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((mat) => {
+            if ('size' in mat) mat.size = size;
+        });
+    });
 }
 
 function setWireframe(root, enabled) {
@@ -43,7 +60,41 @@ function disposeObject(root) {
     });
 }
 
-async function parseModel(THREE, ext, buffer) {
+function parseSplat(THREE, buffer, pointSize) {
+    const stride = 32;
+    const total = Math.floor(buffer.byteLength / stride);
+    if (total <= 0) throw new Error('Invalid .splat file (expected 32-byte Gaussian splat records)');
+    const view = new DataView(buffer);
+    const positions = [];
+    const colors = [];
+    for (let i = 0; i < total; i += 1) {
+        const off = i * stride;
+        const x = view.getFloat32(off, true);
+        const y = view.getFloat32(off + 4, true);
+        const z = view.getFloat32(off + 8, true);
+        const alpha = view.getUint8(off + 27);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || alpha < 8) continue;
+        // Convert OpenCV/COLMAP Y-down, Z-forward coordinates to Three.js Y-up
+        positions.push(x, -y, -z);
+        colors.push(view.getUint8(off + 24) / 255, view.getUint8(off + 25) / 255, view.getUint8(off + 26) / 255);
+    }
+    if (!positions.length) throw new Error('No visible splats found in .splat buffer');
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    return new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({
+            size: pointSize,
+            vertexColors: true,
+            sizeAttenuation: true,
+            transparent: true,
+            opacity: 0.92,
+        }),
+    );
+}
+
+async function parseModel(THREE, ext, buffer, pointSize = DEFAULT_POINT_SIZE) {
     if (ext === 'glb' || ext === 'gltf') {
         const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
         const loader = new GLTFLoader();
@@ -73,8 +124,20 @@ async function parseModel(THREE, ext, buffer) {
     if (ext === 'ply') {
         const { PLYLoader } = await import('three/examples/jsm/loaders/PLYLoader.js');
         const geometry = new PLYLoader().parse(buffer);
-        geometry.computeVertexNormals();
         const hasColors = Boolean(geometry.attributes?.color);
+        const hasFaces = Boolean(geometry.index && geometry.index.count > 0);
+        if (!hasFaces) {
+            return new THREE.Points(
+                geometry,
+                new THREE.PointsMaterial({
+                    size: pointSize,
+                    color: hasColors ? 0xffffff : 0x7dd3fc,
+                    vertexColors: hasColors,
+                    sizeAttenuation: true,
+                }),
+            );
+        }
+        geometry.computeVertexNormals();
         return new THREE.Mesh(
             geometry,
             new THREE.MeshStandardMaterial({
@@ -84,6 +147,9 @@ async function parseModel(THREE, ext, buffer) {
                 metalness: 0.15,
             }),
         );
+    }
+    if (ext === 'splat') {
+        return parseSplat(THREE, buffer, pointSize);
     }
     throw new Error(`Unsupported browser 3D format: .${ext}`);
 }
@@ -110,6 +176,7 @@ export function ThreeDViewer({
     const [errorMsg, setErrorMsg] = useState('');
     const [stats, setStats] = useState(null);
     const [wireframe, setWireframeState] = useState(false);
+    const [pointSize, setPointSizeState] = useState(DEFAULT_POINT_SIZE);
     const [showGrid, setShowGrid] = useState(true);
     const [autoRotate, setAutoRotate] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -128,6 +195,10 @@ export function ThreeDViewer({
     useEffect(() => {
         if (sceneRefs.current.root) setWireframe(sceneRefs.current.root, wireframe);
     }, [wireframe]);
+
+    useEffect(() => {
+        if (sceneRefs.current.root) setPointSize(sceneRefs.current.root, pointSize);
+    }, [pointSize]);
 
     useEffect(() => {
         if (sceneRefs.current.grid) sceneRefs.current.grid.visible = showGrid;
@@ -162,12 +233,20 @@ export function ThreeDViewer({
                 const buffer = await response.arrayBuffer();
                 if (cancelled) return;
 
-                const root = await parseModel(THREE, ext, buffer);
+                const root = await parseModel(THREE, ext, buffer, pointSize);
                 if (cancelled) {
                     disposeObject(root);
                     return;
                 }
                 loadedRoot = root;
+
+                const box = new THREE.Box3().setFromObject(root);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                setStats({
+                    ...collectStats(root),
+                    dims: `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}`,
+                });
 
                 const width = Math.max(host.clientWidth || 560, 260);
                 const height = Math.max(host.clientHeight || 360, 260);
@@ -176,7 +255,7 @@ export function ThreeDViewer({
                 scene.background = new THREE.Color(0x0b101b);
 
                 const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 2000);
-                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default' });
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
                 renderer.setSize(width, height);
                 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -195,9 +274,6 @@ export function ThreeDViewer({
                 scene.add(fillLight);
 
                 // Center and normalize model scale to fit comfortably in a 2.4-unit view box
-                const box = new THREE.Box3().setFromObject(root);
-                const size = box.getSize(new THREE.Vector3());
-                const center = box.getCenter(new THREE.Vector3());
                 const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
                 const scale = 2.4 / maxDim;
                 root.scale.multiplyScalar(scale);
@@ -231,11 +307,6 @@ export function ThreeDViewer({
                     camera,
                     defaultCam: { pos: camPos.clone(), target: target.clone() },
                 };
-
-                setStats({
-                    ...collectStats(root),
-                    dims: `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}`,
-                });
                 setStatus('ready');
 
                 resizeObserver = new ResizeObserver(() => {
@@ -296,7 +367,7 @@ export function ThreeDViewer({
                     <p>
                         {isBlend
                             ? 'Browsers cannot open binary .blend files directly. Export a lightweight preview.glb on a Blender worker (~2 s) to inspect and orbit this scene live in 3D.'
-                            : 'Interactive WebGL preview supports .glb, .gltf, .obj, .stl, .ply, and .blend (via GLB export).'}
+                            : 'Interactive WebGL preview supports .glb, .gltf, .obj, .stl, .ply (mesh & point cloud), .splat (Gaussian splatting), and .blend (via GLB export).'}
                     </p>
                     {isBlend && onGeneratePreview && (
                         <button
@@ -335,14 +406,30 @@ export function ThreeDViewer({
                     >
                         <i className="fas fa-rotate" aria-hidden="true" /> Rotate
                     </button>
-                    <button
-                        type="button"
-                        className={`threed-viewer__btn${wireframe ? ' is-active' : ''}`}
-                        onClick={() => setWireframeState((v) => !v)}
-                        title="Toggle wireframe shading"
-                    >
-                        <i className="fas fa-border-all" aria-hidden="true" /> Wireframe
-                    </button>
+                    {stats?.isPointCloud ? (
+                        <label className="threed-viewer__btn" title="Adjust point / splat size" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <span>Size</span>
+                            <input
+                                type="range"
+                                data-testid="point-size-slider"
+                                min="0.005"
+                                max="0.15"
+                                step="0.005"
+                                value={pointSize}
+                                onChange={(e) => setPointSizeState(Number(e.target.value))}
+                                style={{ width: 64 }}
+                            />
+                        </label>
+                    ) : (
+                        <button
+                            type="button"
+                            className={`threed-viewer__btn${wireframe ? ' is-active' : ''}`}
+                            onClick={() => setWireframeState((v) => !v)}
+                            title="Toggle wireframe shading"
+                        >
+                            <i className="fas fa-border-all" aria-hidden="true" /> Wireframe
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`threed-viewer__btn${showGrid ? ' is-active' : ''}`}
@@ -377,9 +464,10 @@ export function ThreeDViewer({
             <div className="threed-viewer__footer">
                 <span>Drag to orbit · Scroll to zoom · Right-drag to pan</span>
                 {stats && (
-                    <span>
-                        {stats.meshes} mesh{stats.meshes === 1 ? '' : 'es'} · {stats.vertices.toLocaleString()} verts ·{' '}
-                        {stats.triangles.toLocaleString()} tris
+                    <span data-testid="threed-viewer-stats">
+                        {stats.isPointCloud
+                            ? `${stats.points.toLocaleString()} ${ext === 'splat' ? 'splats' : 'points'} · ${stats.dims}`
+                            : `${stats.meshes} mesh${stats.meshes === 1 ? '' : 'es'} · ${stats.vertices.toLocaleString()} verts · ${stats.triangles.toLocaleString()} tris`}
                     </span>
                 )}
             </div>

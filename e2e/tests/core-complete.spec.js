@@ -266,3 +266,72 @@ test('Auto-Optimizer GPU Profiler in Serving & Eval Arena modal in Experiments',
     await expect(arenaModal).toBeVisible();
     await expect(arenaModal).toContainText('Model Evaluation Arena (LLM-as-a-Judge)');
 });
+
+test('3D viewer renders COLMAP .ply point clouds and .splat Gaussian splats cleanly', async ({
+    page,
+    backend,
+    signIn,
+}) => {
+    const frank = await backend.user('frank3d');
+
+    // Minimal valid ASCII .ply point cloud (no faces, RGB vertex colors)
+    const plyPayload = Buffer.from(
+        [
+            'ply',
+            'format ascii 1.0',
+            'element vertex 3',
+            'property float x',
+            'property float y',
+            'property float z',
+            'property uchar red',
+            'property uchar green',
+            'property uchar blue',
+            'end_header',
+            '0.0 0.0 0.0 255 0 0',
+            '1.0 0.5 0.0 0 255 0',
+            '0.0 1.0 1.0 0 128 255',
+            '',
+        ].join('\n'),
+        'utf-8',
+    );
+    const plyModel = await backend.post(frank, '/3d/models', {
+        name: unique('colmap-cloud'),
+        extension: 'ply',
+        size: String(plyPayload.length),
+    });
+    const plyPut = await page.request.put(plyModel.upload_url, { data: plyPayload });
+    expect(plyPut.ok()).toBeTruthy();
+
+    // Minimal valid binary 32-byte .splat (2 visible Gaussian splats)
+    const splatBuf = Buffer.alloc(64);
+    for (let i = 0; i < 2; i += 1) {
+        const off = i * 32;
+        splatBuf.writeFloatLE(i * 1.2, off);
+        splatBuf.writeFloatLE(0.5, off + 4);
+        splatBuf.writeFloatLE(-0.3, off + 8);
+        splatBuf.writeFloatLE(0.1, off + 12);
+        splatBuf.writeFloatLE(0.1, off + 16);
+        splatBuf.writeFloatLE(0.1, off + 20);
+        splatBuf.writeUInt8(240, off + 24);
+        splatBuf.writeUInt8(120, off + 25);
+        splatBuf.writeUInt8(255, off + 26);
+        splatBuf.writeUInt8(255, off + 27);
+    }
+    const splatModel = await backend.post(frank, '/3d/models', {
+        name: unique('gaussian-scene'),
+        extension: 'splat',
+        size: String(splatBuf.length),
+    });
+    const splatPut = await page.request.put(splatModel.upload_url, { data: splatBuf });
+    expect(splatPut.ok()).toBeTruthy();
+
+    // Verify .ply point cloud viewer renders cleanly with point stats & Point Size slider
+    await signIn(frank, `view=3d-models&id=${plyModel.id}`);
+    await expect(page.getByTestId('threed-viewer-stats')).toContainText('3 points', { timeout: 15_000 });
+    await expect(page.getByTestId('point-size-slider')).toBeVisible();
+
+    // Verify .splat Gaussian splat viewer renders cleanly with splat stats
+    await signIn(frank, `view=3d-models&id=${splatModel.id}`);
+    await expect(page.getByTestId('threed-viewer-stats')).toContainText('2 splats', { timeout: 15_000 });
+    await expect(page.getByTestId('point-size-slider')).toBeVisible();
+});

@@ -12,12 +12,18 @@ const experimentPath = (id) => `/experiments/v1/experiments/${enc(id)}`;
 const runPath = (id) => `/experiments/v1/runs/${enc(id)}`;
 
 export const experiments = {
+    /** { experiments: [{ id, project_id, name, description, tags, run_count, latest_run_at, created_at }] } */
+    list: (params = {}) => client.get('/experiments/v1/experiments', { params }).then(data),
     /** body: { project_id, name, description?, tags[] } */
     create: (body) => client.post('/experiments/v1/experiments', body).then(data),
+    remove: (id) => client.delete(experimentPath(id)).then(data),
     /** { experiment_id, runs[] }; filters: tag, dataset_version_id, base_model_version_id, param_key, param_value */
     compare: (id, filters = {}) => client.get(`${experimentPath(id)}/compare`, { params: filters }).then(data),
+    /** { experiment_id, metric, available_metrics[], runs[{ run_id, run_name, status, points[] }] } */
+    series: (id, params = {}) => client.get(`${experimentPath(id)}/series`, { params }).then(data),
     /** body: { name, job_id?, tags[], notes?, params{} } */
     addRun: (id, body) => client.post(`${experimentPath(id)}/runs`, body).then(data),
+    removeRun: (runId) => client.delete(runPath(runId)).then(data),
 
     /** { name, total_points, returned_points, downsampled, points: [{ step, value }] } */
     metric: (runId, name, { maxPoints = 500 } = {}) =>

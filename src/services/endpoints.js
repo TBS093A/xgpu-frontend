@@ -144,6 +144,9 @@ export const endpoints = {
     invoke: (id, input, waitSeconds = 180) =>
         client.post(`${resource.itemPath(id)}/invoke`, { input, wait_seconds: waitSeconds }).then(data),
 
+    /** Launch an inference stress test / throughput benchmark wave against an endpoint. */
+    benchmark: (id, body) => client.post(`${resource.itemPath(id)}/benchmark`, body).then(data),
+
     /** OpenAI-compatible non-streaming chat completion. */
     chatCompletions: (model, body) =>
         client.post('/v1/chat/completions', { wait_seconds: 300, ...body, model, stream: false }).then(data),

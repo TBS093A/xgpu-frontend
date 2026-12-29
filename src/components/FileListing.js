@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Message, errorText } from './ui';
 
 const FILES_PER_PAGE = 20;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+const VIDEO_RE = /\.(mp4|webm|mov)$/i;
 
 /**
- * A paged list of stored files with download links (job outputs, dataset files).
+ * A paged list of stored files with download links and inline media previews (job outputs, dataset files).
  * `load({ page, limit })` resolves to Page<{ name, url }>; a 404 counts as "no files".
  * `reloadKey` reloads the list when it changes (e.g. after an upload).
  */
@@ -23,20 +25,48 @@ export function FileListing({ load, title = 'Files', emptyText = null, reloadKey
     if (!files) return null;
     if (files.total_count === 0) return emptyText && <p>{emptyText}</p>;
     const pages = Math.ceil(files.total_count / FILES_PER_PAGE);
+    const images = files.items.filter((file) => IMAGE_RE.test(file.name));
+    const videos = files.items.filter((file) => VIDEO_RE.test(file.name));
+    const otherFiles = files.items.filter((file) => !IMAGE_RE.test(file.name) && !VIDEO_RE.test(file.name));
     return (
         <>
             <h3>
                 {title} ({files.total_count})
             </h3>
-            <ul className="output-files">
-                {files.items.map((file) => (
-                    <li key={file.name}>
-                        <a className="link-button" href={file.url} target="_blank" rel="noreferrer">
-                            {file.name}
+            {videos.length > 0 && (
+                <div className="render-videos">
+                    {videos.map((video) => (
+                        <div key={video.name} className="render-video">
+                            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                            <video src={video.url} controls preload="metadata" />
+                            <a className="link-button" href={video.url} target="_blank" rel="noreferrer">
+                                {video.name}
+                            </a>
+                        </div>
+                    ))}
+                </div>
+            )}
+            {images.length > 0 && (
+                <div className="render-gallery">
+                    {images.map((img) => (
+                        <a key={img.name} href={img.url} target="_blank" rel="noreferrer" className="render-frame">
+                            <img src={img.url} alt={img.name} loading="lazy" />
+                            <span>{img.name}</span>
                         </a>
-                    </li>
-                ))}
-            </ul>
+                    ))}
+                </div>
+            )}
+            {otherFiles.length > 0 && (
+                <ul className="output-files">
+                    {otherFiles.map((file) => (
+                        <li key={file.name}>
+                            <a className="link-button" href={file.url} target="_blank" rel="noreferrer">
+                                {file.name}
+                            </a>
+                        </li>
+                    ))}
+                </ul>
+            )}
             {pages > 1 && (
                 <div className="action-buttons">
                     <button className="link-button" disabled={page <= 1} onClick={() => setPage(page - 1)}>

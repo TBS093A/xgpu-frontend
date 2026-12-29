@@ -9,6 +9,7 @@ export const FALLBACK_CAPABILITY_CATALOG = [
     { name: 'image-generation', label: 'Image Generation', category: 'AI', description: 'Diffusers txt2img / img2img / ControlNet' },
     { name: 'inference-server', label: 'Inference Server (Serving)', category: 'AI', description: 'Live LLM / model serving endpoints' },
     { name: 'lora-finetune', label: 'LoRA Fine-Tuning', category: 'AI', description: 'Supervised LoRA/QLoRA fine-tuning' },
+    { name: 'model-quantize', label: 'Model Quantization (GGUF)', category: 'AI', description: 'Convert / quantize models to GGUF (Q4_K_M, Q5_K_M, Q8_0)' },
     { name: 'pytorch-ddp', label: 'PyTorch DDP Training', category: 'AI', description: 'Multi-node PyTorch torchrun DDP/FSDP' },
     { name: 'blender-render', label: 'Blender Render', category: 'RENDER', description: 'Distributed Cycles/EEVEE frame rendering' },
     { name: 'blender-synthetic', label: 'Blender Synthetic Data', category: 'RENDER', description: 'Domain-randomized synthetic dataset rendering' },

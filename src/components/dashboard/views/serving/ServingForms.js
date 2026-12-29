@@ -300,7 +300,7 @@ export function EndpointForm({ onCreated }) {
                         {values.draft_ai_model_id && (
                             <Field
                                 {...form.field('draft_max')}
-                                label="DRAFT TOKENS (--draft-max)"
+                                label="DRAFT TOKENS (--spec-draft-n-max)"
                                 type="number"
                                 min={1}
                                 max={32}

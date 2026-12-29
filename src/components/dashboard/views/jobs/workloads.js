@@ -24,6 +24,8 @@ const CHOICE_SOURCES = {
     model_id: { service: models3d, label: (model) => `${model.name} v${model.version} (.${model.extension})` },
     render_id: { service: renders, label: (render) => `${render.name} (#${render.id})` },
     ai_model_id: aiModelChoice,
+    base_ai_model_id: aiModelChoice,
+    draft_ai_model_id: aiModelChoice,
     controlnet_model_id: aiModelChoice,
     dataset_id: datasetChoice,
     background_dataset_id: datasetChoice,

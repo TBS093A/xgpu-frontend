@@ -36,6 +36,14 @@ const columns = [
         ),
     },
     { label: 'Queue', value: (endpoint) => endpoint.open_requests },
+    {
+        label: 'Throughput',
+        value: (endpoint) => endpoint.metrics?.avg_tokens_per_second ?? -1,
+        render: (endpoint) => {
+            const avg = endpoint.metrics?.avg_decode_tokens_per_second ?? endpoint.metrics?.avg_tokens_per_second;
+            return avg ? <Badge tone="info">{Number(avg).toFixed(1)} tok/s</Badge> : '-';
+        },
+    },
     { label: 'Last request', value: (endpoint) => formatAgo(endpoint.last_request_at) },
 ];
 
@@ -134,6 +142,77 @@ function Revisions({ endpoint, canManage, onChanged, run }) {
     );
 }
 
+function formatMs(ms) {
+    if (ms == null) return '-';
+    return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
+}
+
+function EndpointMetricsSummary({ metrics }) {
+    if (!metrics || !metrics.sample_count) {
+        return (
+            <p className="xg-help" style={{ marginBottom: 12 }}>
+                No completed inference requests yet — send a prompt in <strong>Try it</strong> or via <code>/api/v1/chat/completions</code> to measure tok/s, TTFT, ITL &amp; VRAM.
+            </p>
+        );
+    }
+    const cards = [
+        {
+            label: 'Decode throughput',
+            value:
+                metrics.avg_decode_tokens_per_second != null
+                    ? `${Number(metrics.avg_decode_tokens_per_second).toFixed(1)} tok/s`
+                    : metrics.avg_tokens_per_second != null
+                      ? `${Number(metrics.avg_tokens_per_second).toFixed(1)} tok/s`
+                      : '-',
+            sub:
+                metrics.peak_tokens_per_second != null
+                    ? `avg ${Number(metrics.avg_tokens_per_second ?? 0).toFixed(1)} · peak ${Number(metrics.peak_tokens_per_second).toFixed(1)} tok/s`
+                    : null,
+        },
+        {
+            label: 'TTFT (p50 / p95)',
+            value: `${formatMs(metrics.ttft_p50_ms)} / ${formatMs(metrics.ttft_p95_ms)}`,
+            sub: metrics.avg_inter_token_latency_ms != null ? `ITL ${Number(metrics.avg_inter_token_latency_ms).toFixed(1)} ms/tok` : null,
+        },
+        {
+            label: 'Latency (p50 / p95)',
+            value: `${formatMs(metrics.latency_p50_ms)} / ${formatMs(metrics.latency_p95_ms)}`,
+            sub: `${metrics.done_count}/${metrics.sample_count} OK · ${(metrics.error_rate * 100).toFixed(1)}% err`,
+        },
+        {
+            label: 'Tokens (in / out)',
+            value: `${metrics.total_prompt_tokens.toLocaleString()} / ${metrics.total_completion_tokens.toLocaleString()}`,
+            sub: metrics.peak_vram_mb != null ? `Peak VRAM ${metrics.peak_vram_mb} MB` : 'Rolling window (200 reqs)',
+        },
+    ];
+    return (
+        <div
+            style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 10,
+                margin: '12px 0 16px',
+            }}
+        >
+            {cards.map((card) => (
+                <div
+                    key={card.label}
+                    style={{
+                        border: '1px solid var(--xg-border, rgba(255,255,255,0.12))',
+                        borderRadius: 8,
+                        padding: '10px 12px',
+                        background: 'rgba(255,255,255,0.02)',
+                    }}
+                >
+                    <div style={{ fontSize: '0.75rem', opacity: 0.72, marginBottom: 4 }}>{card.label}</div>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>{card.value}</div>
+                    {card.sub && <div style={{ fontSize: '0.75rem', opacity: 0.7, marginTop: 2 }}>{card.sub}</div>}
+                </div>
+            ))}
+        </div>
+    );
+}
+
 function EndpointDetails({ endpoint, canManage, onChanged, run }) {
     const [tab, setTab] = useState('overview');
     const { open: openTab } = useDashboard();
@@ -156,32 +235,35 @@ function EndpointDetails({ endpoint, canManage, onChanged, run }) {
             <ReplicaLoadingPanel endpoint={endpoint} onOpenJob={(jobId) => openTab('jobs', jobId)} />
             <Tabs tabs={tabs} active={tab} onChange={setTab} label="Endpoint sections" />
             {tab === 'overview' && (
-                <DetailRows
-                    rows={[
-                        ['ID', <code>{endpoint.id}</code>],
-                        ['Task', endpoint.params?.task],
-                        ['Model', `#${endpoint.params?.ai_model_id}`],
-                        ['Runtime', endpoint.params?.runtime || 'simple-transformers'],
-                        ['Device', endpoint.params?.device || 'CUDA'],
-                        [
-                            'Sharding',
-                            endpoint.params?.sharding_strategy && endpoint.params.sharding_strategy !== 'none'
-                                ? `${endpoint.params.sharding_strategy} · ${endpoint.params.nodes || 1} hosts (${
-                                      Array.isArray(endpoint.params.shard_weights)
-                                          ? endpoint.params.shard_weights.join('/')
-                                          : 'auto capacity split'
-                                  })`
-                                : 'Single host',
-                        ],
-                        ['Replicas', replicasText(endpoint)],
-                        ['Scale up at', `${endpoint.target_backlog} open requests per replica`],
-                        ['Scale down after', `${endpoint.idle_seconds} s idle`],
-                        ['Open requests', endpoint.open_requests],
-                        ['Last request', `${formatAgo(endpoint.last_request_at)}`],
-                        ['Created', formatDate(endpoint.created_at)],
-                        ['OpenAI-compatible', <code>POST /api/v1/chat/completions · model: {endpoint.name}</code>],
-                    ]}
-                />
+                <>
+                    <EndpointMetricsSummary metrics={endpoint.metrics} />
+                    <DetailRows
+                        rows={[
+                            ['ID', <code>{endpoint.id}</code>],
+                            ['Task', endpoint.params?.task],
+                            ['Model', `#${endpoint.params?.ai_model_id}`],
+                            ['Runtime', endpoint.params?.runtime || 'simple-transformers'],
+                            ['Device', endpoint.params?.device || 'CUDA'],
+                            [
+                                'Sharding',
+                                endpoint.params?.sharding_strategy && endpoint.params.sharding_strategy !== 'none'
+                                    ? `${endpoint.params.sharding_strategy} · ${endpoint.params.nodes || 1} hosts (${
+                                          Array.isArray(endpoint.params.shard_weights)
+                                              ? endpoint.params.shard_weights.join('/')
+                                              : 'auto capacity split'
+                                      })`
+                                    : 'Single host',
+                            ],
+                            ['Replicas', replicasText(endpoint)],
+                            ['Scale up at', `${endpoint.target_backlog} open requests per replica`],
+                            ['Scale down after', `${endpoint.idle_seconds} s idle`],
+                            ['Open requests', endpoint.open_requests],
+                            ['Last request', `${formatAgo(endpoint.last_request_at)}`],
+                            ['Created', formatDate(endpoint.created_at)],
+                            ['OpenAI-compatible', <code>POST /api/v1/chat/completions · model: {endpoint.name}</code>],
+                        ]}
+                    />
+                </>
             )}
             {tab === 'revisions' && <Revisions endpoint={endpoint} canManage={canManage} onChanged={onChanged} run={run} />}
             {tab === 'try' && <TryItPanel endpoint={endpoint} />}

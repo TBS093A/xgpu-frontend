@@ -157,15 +157,27 @@ export function TryItResponseCard({ task, answer, outputMode, streaming = false 
     const rawJson = pretty(answer?.error ? { error: answer.error, status } : answer?.output ?? answer);
     const copyPayload =
         outputMode === 'formatted' && typeof answer?.output?.text === 'string' ? answer.output.text : rawJson;
+    const timings = answer?.timings || answer?.output?.timings || null;
+    const usage = answer?.usage || answer?.output?.usage || null;
+    const tokPerSec = timings?.decode_tokens_per_second ?? timings?.tokens_per_second;
+    const ttftMs = timings?.ttft_ms ?? answer?.ttftMs;
 
     return (
         <div className="invoke-answer">
             <div className="invoke-answer__meta">
                 <div className="invoke-answer__meta-left">
                     <Badge tone={tone}>{status}</Badge>
+                    {tokPerSec > 0 && <Badge tone="info">{Number(tokPerSec).toFixed(1)} tok/s</Badge>}
                     {answer?.id && <span>Request {answer.id.slice(0, 8)}</span>}
                     {answer?.revision_id && <span>rev {answer.revision_id}</span>}
-                    {answer?.ttftMs != null && <span>TTFT {(answer.ttftMs / 1000).toFixed(2)}s</span>}
+                    {ttftMs != null && <span>TTFT {(ttftMs / 1000).toFixed(2)}s</span>}
+                    {timings?.inter_token_latency_ms != null && <span>ITL {Number(timings.inter_token_latency_ms).toFixed(1)}ms</span>}
+                    {usage && (
+                        <span>
+                            {usage.prompt_tokens ?? 0} in / {usage.completion_tokens ?? 0} out tok
+                        </span>
+                    )}
+                    {timings?.peak_vram_mb != null && <span>{timings.peak_vram_mb} MB VRAM</span>}
                     {answer?.elapsedMs != null && <span>{(answer.elapsedMs / 1000).toFixed(2)}s</span>}
                     {answer?.chunks > 0 && <span>{answer.chunks} chunks</span>}
                 </div>

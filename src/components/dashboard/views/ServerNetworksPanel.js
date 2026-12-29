@@ -74,7 +74,63 @@ function FabricSelectorBar({ location, busy, canManage, onSelectSubnet }) {
     );
 }
 
-/** Displays detected network fabrics (subnet + NAT/site locality) with workers grouped per network. */
+function FabricMemberRow({ member, full, active, onSelect, canRemove, onRemove, busy }) {
+    return (
+        <div
+            style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.45rem',
+                padding: '0.42rem 0.6rem',
+                borderRadius: '6px',
+                border: active ? '1px solid var(--accent, #4f8cff)' : '1px solid rgba(128,128,128,0.22)',
+                background: active ? 'rgba(79,140,255,0.12)' : 'transparent',
+            }}
+        >
+            <button
+                type="button"
+                onClick={() => onSelect(member.server_id)}
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    textAlign: 'left',
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    cursor: 'pointer',
+                    color: 'inherit',
+                }}
+            >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <strong>{member.server_name}</strong>
+                    <StatusText status={full?.status || member.status} />
+                </div>
+                <div className="xg-help" style={{ fontSize: '0.8rem' }}>
+                    <code>{member.ip}</code> ({member.interface}, {formatLinkSpeed(member.speed_mbps)})
+                    {full?.gpu ? ` · ${formatGpu(full.gpu)}` : ''}
+                </div>
+            </button>
+            {canRemove && onRemove && (
+                <button
+                    type="button"
+                    className="xg-btn xg-btn--ghost"
+                    style={{ fontSize: '0.72rem', padding: '0.18rem 0.45rem', flexShrink: 0 }}
+                    disabled={busy}
+                    title={`Remove ${member.server_name} from pool`}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onRemove();
+                    }}
+                >
+                    Remove
+                </button>
+            )}
+        </div>
+    );
+}
+
+/** Displays detected network fabrics (subnet + NAT/site locality) with members grouped by Compute Pool vs standalone. */
 export function ServerNetworksPanel({
     networksData,
     serversById,
@@ -83,6 +139,9 @@ export function ServerNetworksPanel({
     onSelectSubnet,
     onCreatePoolFromFabric,
     onMergeIntoPool,
+    onMergePools,
+    onRemoveNodeFromPool,
+    onOpenPool,
     busy,
     canManageAll,
     canManageAny,
@@ -90,7 +149,7 @@ export function ServerNetworksPanel({
     if (!networksData) return null;
     const fabrics = networksData.fabrics || [];
     const locations = networksData.locations || [];
-    const unassignedIds = networksData.unassigned_server_ids || [];
+    const unassignedGlobalIds = networksData.unassigned_server_ids || [];
 
     if (fabrics.length === 0) return null;
 
@@ -111,7 +170,7 @@ export function ServerNetworksPanel({
             >
                 <h3 style={{ margin: 0 }}>Detected Networks &amp; Distributed Fabrics ({fabrics.length})</h3>
                 <span className="xg-help">
-                    Nodes sharing a subnet &amp; NAT/site are grouped automatically; fastest shared link is selected by default.
+                    Nodes sharing a subnet &amp; NAT/site are grouped into Compute Pools and standalone nodes automatically.
                 </span>
             </div>
 
@@ -125,7 +184,7 @@ export function ServerNetworksPanel({
                 />
             ))}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '0.75rem' }}>
                 {fabrics.map((fabric) => {
                     const loc = locationMap.get(fabric.location_key);
                     const canSwitch =
@@ -133,26 +192,54 @@ export function ServerNetworksPanel({
                         fabric.distributed_ready &&
                         !fabric.is_active_for_distributed &&
                         canManageAll(loc.server_ids);
-                    const canCreatePool =
-                        Boolean(onCreatePoolFromFabric) &&
+
+                    // Group members cleanly by live Compute Pool membership vs standalone (unassigned)
+                    const poolsById = new Map();
+                    const standaloneMembers = [];
+                    for (const fp of fabric.pools || []) {
+                        poolsById.set(fp.id, { ...fp, members: [] });
+                    }
+                    for (const member of fabric.members || []) {
+                        const full = serversById.get(member.server_id);
+                        const pid = full?.pool_id ?? member.pool_id ?? null;
+                        const pname = full?.pool_name ?? member.pool_name ?? null;
+                        if (pid != null && pname) {
+                            if (!poolsById.has(pid)) {
+                                poolsById.set(pid, {
+                                    id: pid,
+                                    name: pname,
+                                    member_count: 0,
+                                    auto_merge: Boolean(member.pool_auto_merge),
+                                    members: [],
+                                });
+                            }
+                            poolsById.get(pid).members.push(member);
+                        } else {
+                            standaloneMembers.push(member);
+                        }
+                    }
+                    const poolGroups = Array.from(poolsById.values()).filter((g) => g.members.length > 0);
+                    const standaloneIds = standaloneMembers.map((m) => m.server_id);
+                    const hasStandalone = standaloneIds.length > 0;
+                    const canManageStandalone =
+                        hasStandalone && (canManageAny ? canManageAny(standaloneIds) : canManageAll(standaloneIds));
+                    const canCreatePool = Boolean(onCreatePoolFromFabric) && canManageStandalone;
+                    const canMergeStandalone =
+                        Boolean(onMergeIntoPool) && poolGroups.length > 0 && canManageStandalone;
+                    const canMergePools =
+                        Boolean(onMergePools) &&
+                        poolGroups.length >= 2 &&
                         (canManageAny ? canManageAny(fabric.server_ids) : canManageAll(fabric.server_ids));
-                    const poolNames = fabric.pool_names || [];
-                    const fabricPools = fabric.pools || [];
-                    const unassignedIds = fabric.unassigned_server_ids || [];
-                    const canMergeNewNodes =
-                        Boolean(onMergeIntoPool) &&
-                        fabricPools.length > 0 &&
-                        unassignedIds.length > 0 &&
-                        (canManageAny ? canManageAny(unassignedIds) : canManageAll(unassignedIds));
+
                     return (
-                        <article key={fabric.id} className="xg-card" style={{ padding: '0.85rem 1rem' }}>
+                        <article key={fabric.id} className="xg-card" style={{ padding: '0.9rem 1rem' }}>
                             <div
                                 style={{
                                     display: 'flex',
                                     alignItems: 'flex-start',
                                     justifyContent: 'space-between',
                                     gap: '0.5rem',
-                                    marginBottom: '0.6rem',
+                                    marginBottom: '0.65rem',
                                 }}
                             >
                                 <div>
@@ -161,11 +248,11 @@ export function ServerNetworksPanel({
                                         <span className="xg-badge xg-badge--plain">
                                             {formatInterfaceKind(fabric.kind)} · {formatLinkSpeed(fabric.min_speed_mbps)}
                                         </span>
-                                        {poolNames.map((pname) => (
-                                            <span key={pname} className="xg-badge xg-badge--plain" title="Assigned Compute Pool">
-                                                pool: {pname}
+                                        {!hasStandalone && poolGroups.length === 1 && (
+                                            <span className="gpu-live-badge is-idle" style={{ fontSize: '0.72rem' }}>
+                                                Pool: {poolGroups[0].name}
                                             </span>
-                                        ))}
+                                        )}
                                     </div>
                                     <div className="xg-help" style={{ marginTop: '0.2rem' }}>
                                         Site: <code>{fabric.site}</code>
@@ -203,7 +290,7 @@ export function ServerNetworksPanel({
                                                 Use for distributed
                                             </button>
                                         )}
-                                        {canMergeNewNodes && (
+                                        {canMergeStandalone && (
                                             <button
                                                 type="button"
                                                 className="xg-btn xg-btn--primary"
@@ -212,8 +299,20 @@ export function ServerNetworksPanel({
                                                 onClick={() => onMergeIntoPool(fabric)}
                                                 data-testid={`merge-pool-fabric-${fabric.subnet}`}
                                             >
-                                                Merge {unassignedIds.length} new node{unassignedIds.length === 1 ? '' : 's'} into{' '}
-                                                {fabricPools.length === 1 ? fabricPools[0].name : 'pool'}
+                                                Merge {standaloneIds.length} standalone into{' '}
+                                                {poolGroups.length === 1 ? poolGroups[0].name : 'pool'}
+                                            </button>
+                                        )}
+                                        {canMergePools && (
+                                            <button
+                                                type="button"
+                                                className="xg-btn xg-btn--ghost"
+                                                style={{ fontSize: '0.78rem', padding: '0.2rem 0.5rem' }}
+                                                disabled={busy}
+                                                onClick={() => onMergePools(fabric, poolGroups)}
+                                                data-testid={`merge-pools-${fabric.subnet}`}
+                                            >
+                                                Merge pools ({poolGroups.length})
                                             </button>
                                         )}
                                         {canCreatePool && (
@@ -232,61 +331,127 @@ export function ServerNetworksPanel({
                                 </div>
                             </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                                {fabric.members.map((member) => {
-                                    const full = serversById.get(member.server_id);
-                                    const active = selectedId === member.server_id;
-                                    return (
-                                        <button
-                                            key={`${fabric.id}-${member.server_id}`}
-                                            type="button"
-                                            onClick={() => onSelect(member.server_id)}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                                {poolGroups.map((pg) => (
+                                    <div
+                                        key={`pool-group-${pg.id}`}
+                                        style={{
+                                            border: '1px solid rgba(79,140,255,0.28)',
+                                            borderRadius: '8px',
+                                            padding: '0.55rem 0.65rem',
+                                            background: 'rgba(79,140,255,0.04)',
+                                        }}
+                                        data-testid={`fabric-pool-group-${pg.name}`}
+                                    >
+                                        <div
                                             style={{
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 justifyContent: 'space-between',
-                                                gap: '0.5rem',
-                                                width: '100%',
-                                                textAlign: 'left',
-                                                padding: '0.45rem 0.6rem',
-                                                borderRadius: '6px',
-                                                border: active ? '1px solid var(--accent, #4f8cff)' : '1px solid rgba(128,128,128,0.22)',
-                                                background: active ? 'rgba(79,140,255,0.12)' : 'transparent',
-                                                cursor: 'pointer',
-                                                color: 'inherit',
+                                                gap: '0.4rem',
+                                                marginBottom: '0.45rem',
+                                                flexWrap: 'wrap',
                                             }}
                                         >
-                                            <div style={{ minWidth: 0 }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                                                    <strong>{member.server_name}</strong>
-                                                    <StatusText status={full?.status || member.status} />
-                                                    {(full?.pool_name || member.pool_name) && (
-                                                        <span className="xg-badge xg-badge--plain" style={{ fontSize: '0.7rem' }}>
-                                                            {full?.pool_name || member.pool_name}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="xg-help" style={{ fontSize: '0.8rem' }}>
-                                                    <code>{member.ip}</code> ({member.interface}, {formatLinkSpeed(member.speed_mbps)})
-                                                    {full?.gpu ? ` · ${formatGpu(full.gpu)}` : ''}
-                                                </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                                                    Compute Pool: <code>{pg.name}</code>
+                                                </span>
+                                                <span className="xg-badge xg-badge--plain" style={{ fontSize: '0.7rem' }}>
+                                                    {pg.members.length} node{pg.members.length === 1 ? '' : 's'}
+                                                </span>
+                                                {pg.auto_merge && (
+                                                    <span className="gpu-live-badge is-idle" style={{ fontSize: '0.68rem' }}>
+                                                        auto-merge
+                                                    </span>
+                                                )}
                                             </div>
-                                        </button>
-                                    );
-                                })}
+                                            {onOpenPool && (
+                                                <button
+                                                    type="button"
+                                                    className="xg-btn xg-btn--ghost"
+                                                    style={{ fontSize: '0.74rem', padding: '0.15rem 0.45rem' }}
+                                                    onClick={() => onOpenPool(pg.id)}
+                                                >
+                                                    Manage pool
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                            {pg.members.map((member) => {
+                                                const full = serversById.get(member.server_id);
+                                                const canEditNode = canManageAll([member.server_id]);
+                                                return (
+                                                    <FabricMemberRow
+                                                        key={`${fabric.id}-${member.server_id}`}
+                                                        member={member}
+                                                        full={full}
+                                                        active={selectedId === member.server_id}
+                                                        onSelect={onSelect}
+                                                        canRemove={Boolean(onRemoveNodeFromPool) && canEditNode}
+                                                        onRemove={() =>
+                                                            onRemoveNodeFromPool(pg.id, member.server_id, pg.name, member.server_name)
+                                                        }
+                                                        busy={busy}
+                                                    />
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ))}
+
+                                {standaloneMembers.length > 0 && (
+                                    <div
+                                        style={{
+                                            border: poolGroups.length > 0 ? '1px dashed rgba(128,128,128,0.38)' : 'none',
+                                            borderRadius: poolGroups.length > 0 ? '8px' : 0,
+                                            padding: poolGroups.length > 0 ? '0.55rem 0.65rem' : 0,
+                                        }}
+                                        data-testid={`fabric-standalone-${fabric.subnet}`}
+                                    >
+                                        <div
+                                            className="xg-help"
+                                            style={{
+                                                fontSize: '0.78rem',
+                                                fontWeight: 600,
+                                                marginBottom: '0.4rem',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                            }}
+                                        >
+                                            <span>
+                                                Standalone nodes — no pool ({standaloneMembers.length})
+                                            </span>
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                            {standaloneMembers.map((member) => (
+                                                <FabricMemberRow
+                                                    key={`${fabric.id}-${member.server_id}`}
+                                                    member={member}
+                                                    full={serversById.get(member.server_id)}
+                                                    active={selectedId === member.server_id}
+                                                    onSelect={onSelect}
+                                                    canRemove={false}
+                                                    busy={busy}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </article>
                     );
                 })}
 
-                {unassignedIds.length > 0 && (
+                {unassignedGlobalIds.length > 0 && (
                     <article className="xg-card" style={{ padding: '0.85rem 1rem', opacity: 0.85 }}>
                         <div style={{ marginBottom: '0.5rem' }}>
-                            <strong>Other / Legacy Nodes ({unassignedIds.length})</strong>
+                            <strong>Other / Legacy Nodes ({unassignedGlobalIds.length})</strong>
                             <div className="xg-help">No NIC inventory reported yet (offline or older agent version).</div>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                            {unassignedIds.map((sid) => {
+                            {unassignedGlobalIds.map((sid) => {
                                 const srv = serversById.get(sid);
                                 if (!srv) return null;
                                 return (

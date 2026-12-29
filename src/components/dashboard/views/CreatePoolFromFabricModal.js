@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { POOL_ACCESS_POLICIES, POOL_WORKLOADS, pools } from '../../../services';
+import { formatGpu } from '../../../utils/format';
 import { rules, validator } from '../../../utils/validation';
 import { Field } from '../../forms/Field';
 import { Form, useForm } from '../../forms/Form';
+import { StatusText } from '../../ui';
 import { optionsOf } from '../common';
 import { formatInterfaceKind, formatLinkSpeed } from './ServerNetworksPanel';
 
@@ -111,7 +113,20 @@ export function CreatePoolFromFabricModal({ fabric, serversById, canManageServer
         [fabric, serversById, canManageServer],
     );
 
-    const [selectedIds, setSelectedIds] = useState(() => manageableMembers.map((m) => m.server_id));
+    const unassignedManageableIds = useMemo(
+        () =>
+            manageableMembers
+                .filter((member) => {
+                    const srv = serversById.get(member.server_id);
+                    return !(srv?.pool_name || member.pool_name);
+                })
+                .map((m) => m.server_id),
+        [manageableMembers, serversById],
+    );
+
+    const [selectedIds, setSelectedIds] = useState(() =>
+        unassignedManageableIds.length > 0 ? unassignedManageableIds : manageableMembers.map((m) => m.server_id),
+    );
     const [pinSubnet, setPinSubnet] = useState(() => Boolean(fabric.distributed_ready));
     const [autoMerge, setAutoMerge] = useState(true);
 
@@ -254,7 +269,7 @@ export function MergeFabricNodesModal({ fabric, serversById, canManageServer, on
 
     return (
         <Form
-            title={`MERGE NODES INTO EXISTING POOL (${fabric.subnet})`}
+            title={`MERGE STANDALONE NODES INTO POOL (${fabric.subnet})`}
             onSubmit={submit}
             submitLabel={`MERGE ${selectedIds.length} NODE${selectedIds.length === 1 ? '' : 'S'}`}
             disabled={!targetPool || selectedIds.length === 0}
@@ -302,6 +317,198 @@ export function MergeFabricNodesModal({ fabric, serversById, canManageServer, on
                     </span>
                 </label>
             </div>
+        </Form>
+    );
+}
+
+/** Merge all nodes of one Compute Pool into another Compute Pool (optionally deleting the source pool). */
+export function MergePoolsModal({ poolOptions, initialTargetId, initialSourceId, title, onMerged }) {
+    const options = poolOptions || [];
+    const [targetId, setTargetId] = useState(() =>
+        initialTargetId != null ? String(initialTargetId) : options[0] ? String(options[0].id) : '',
+    );
+    const [sourceId, setSourceId] = useState(() => {
+        if (initialSourceId != null && String(initialSourceId) !== String(initialTargetId)) {
+            return String(initialSourceId);
+        }
+        const other = options.find((p) => String(p.id) !== String(initialTargetId ?? options[0]?.id));
+        return other ? String(other.id) : '';
+    });
+    const [deleteSource, setDeleteSource] = useState(true);
+
+    const targetPool = options.find((p) => String(p.id) === String(targetId));
+    const sourcePool = options.find((p) => String(p.id) === String(sourceId));
+    const samePool = Boolean(targetId && sourceId && targetId === sourceId);
+
+    const submit = async () => {
+        if (!targetPool || !sourcePool || samePool) return;
+        onMerged(
+            await pools.merge(targetPool.id, {
+                source_pool_id: sourcePool.id,
+                delete_source: deleteSource,
+            }),
+        );
+    };
+
+    const countLabel = (p) => {
+        const count = p.member_count ?? (p.server_ids || []).length;
+        return `${count} node${count === 1 ? '' : 's'}`;
+    };
+
+    return (
+        <Form
+            title={title || 'MERGE COMPUTE POOLS'}
+            onSubmit={submit}
+            submitLabel={deleteSource ? 'MERGE & DELETE SOURCE POOL' : 'MOVE NODES TO TARGET POOL'}
+            disabled={!targetPool || !sourcePool || samePool}
+        >
+            <p className="xg-help" style={{ marginTop: 0 }}>
+                Moves every GPU node from the source pool into the target pool in one atomic transaction.
+            </p>
+            <div className="form-group">
+                <label htmlFor="merge-pools-target">TARGET POOL (KEPT)</label>
+                <select
+                    id="merge-pools-target"
+                    className="xg-input"
+                    value={targetId}
+                    onChange={(e) => setTargetId(e.target.value)}
+                >
+                    {options.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                            {p.name} ({countLabel(p)})
+                        </option>
+                    ))}
+                </select>
+            </div>
+            <div className="form-group">
+                <label htmlFor="merge-pools-source">SOURCE POOL (MERGED INTO TARGET)</label>
+                <select
+                    id="merge-pools-source"
+                    className="xg-input"
+                    value={sourceId}
+                    onChange={(e) => setSourceId(e.target.value)}
+                >
+                    {options.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                            {p.name} ({countLabel(p)})
+                        </option>
+                    ))}
+                </select>
+                {samePool && <small className="error-message">Target and source pools must be different.</small>}
+            </div>
+            <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 'normal' }}>
+                    <input type="checkbox" checked={deleteSource} onChange={(e) => setDeleteSource(e.target.checked)} />
+                    <span>Delete the empty source pool after merging (recommended)</span>
+                </label>
+            </div>
+        </Form>
+    );
+}
+
+/** Pick unassigned (or movable) GPU nodes to add to an existing Compute Pool from the Compute Pools dashboard. */
+export function AddNodesToPoolModal({ pool, allServers, canManageServer, onAdded }) {
+    const poolSubnet = pool.labels?.['fabric.subnet'] || pool.fabrics?.[0]?.subnet || '';
+    const candidates = useMemo(() => {
+        const list = (allServers || []).filter((srv) => srv.pool_id !== pool.id && canManageServer(srv));
+        // Show standalone nodes matching the pool's network subnet first
+        return list.sort((a, b) => {
+            const aMatch = (a.network_interfaces || []).some((n) => n.subnet === poolSubnet) ? 0 : 1;
+            const bMatch = (b.network_interfaces || []).some((n) => n.subnet === poolSubnet) ? 0 : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            const aFree = a.pool_id == null ? 0 : 1;
+            const bFree = b.pool_id == null ? 0 : 1;
+            if (aFree !== bFree) return aFree - bFree;
+            return a.id - b.id;
+        });
+    }, [allServers, pool.id, poolSubnet, canManageServer]);
+
+    const [selectedIds, setSelectedIds] = useState(() =>
+        candidates
+            .filter((srv) => srv.pool_id == null && (!poolSubnet || (srv.network_interfaces || []).some((n) => n.subnet === poolSubnet)))
+            .map((s) => s.id),
+    );
+    const [pinSubnet, setPinSubnet] = useState(() => Boolean(poolSubnet));
+
+    const toggle = (id) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    };
+
+    const submit = async () => {
+        const payload = { server_ids: selectedIds };
+        if (pinSubnet && poolSubnet) {
+            payload.preferred_subnet = poolSubnet;
+        }
+        onAdded(await pools.assignNodes(pool.id, payload));
+    };
+
+    return (
+        <Form
+            title={`ADD NODES TO POOL: ${pool.name}`}
+            onSubmit={submit}
+            submitLabel={`ADD ${selectedIds.length} NODE${selectedIds.length === 1 ? '' : 'S'}`}
+            disabled={selectedIds.length === 0}
+        >
+            {candidates.length === 0 ? (
+                <p className="xg-help">All editable GPU nodes are already assigned to this pool.</p>
+            ) : (
+                <div className="form-group">
+                    <label>AVAILABLE GPU NODES ({selectedIds.length} selected)</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.35rem' }}>
+                        {candidates.map((srv) => {
+                            const subnets = (srv.network_interfaces || [])
+                                .filter((n) => n.kind !== 'virtual' && n.subnet)
+                                .map((n) => n.subnet);
+                            const sameFabric = poolSubnet && subnets.includes(poolSubnet);
+                            return (
+                                <label
+                                    key={srv.id}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'flex-start',
+                                        gap: '0.5rem',
+                                        cursor: 'pointer',
+                                        fontWeight: 'normal',
+                                    }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedIds.includes(srv.id)}
+                                        onChange={() => toggle(srv.id)}
+                                    />
+                                    <span>
+                                        <strong>{srv.name}</strong> <StatusText status={srv.status} />
+                                        {sameFabric && (
+                                            <>
+                                                {' '}
+                                                <span className="xg-badge xg-badge--plain" style={{ fontSize: '0.7rem' }}>
+                                                    same fabric ({poolSubnet})
+                                                </span>
+                                            </>
+                                        )}
+                                        <br />
+                                        <small style={{ opacity: 0.8 }}>
+                                            {srv.gpu ? formatGpu(srv.gpu) : 'No GPU'}
+                                            {subnets.length > 0 ? ` · ${[...new Set(subnets)].join(', ')}` : ''}
+                                            {srv.pool_name ? ` · currently in pool ${srv.pool_name} (will move)` : ' · standalone'}
+                                        </small>
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+            {poolSubnet && candidates.length > 0 && (
+                <div className="form-group">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 'normal' }}>
+                        <input type="checkbox" checked={pinSubnet} onChange={(e) => setPinSubnet(e.target.checked)} />
+                        <span>
+                            Pin <code>{poolSubnet}</code> as preferred distributed subnet on added nodes
+                        </span>
+                    </label>
+                </div>
+            )}
         </Form>
     );
 }

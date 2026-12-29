@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { API_PREFIX, SERVER_TYPES, WORKER_TYPES, servers } from '../../../services';
+import { API_PREFIX, SERVER_TYPES, WORKER_TYPES, pools, servers } from '../../../services';
 import { useResource } from '../../../hooks/useResource';
 import { resources } from '../../../redux/resources';
 import { formatAgo, formatDate, formatGpu, formatPercent, formatReputation, shortId } from '../../../utils/format';
@@ -13,7 +13,7 @@ import { useDashboard, useSelection } from '../DashboardContext';
 import { deleteAction, optionsOf, useActionRunner, useModal, useCanManage } from '../common';
 import { GpuLivePanel, summarizeServerMetrics } from './GpuLivePanel';
 import { HostTelemetryModal } from './HostTelemetryModal';
-import { CreatePoolFromFabricModal, MergeFabricNodesModal } from './CreatePoolFromFabricModal';
+import { CreatePoolFromFabricModal, MergeFabricNodesModal, MergePoolsModal } from './CreatePoolFromFabricModal';
 import { ServerCapabilitiesChecklist, ServerCapabilitiesModal } from './ServerCapabilitiesEditor';
 import { ServerInterfacesTable, ServerNetworksPanel } from './ServerNetworksPanel';
 
@@ -470,6 +470,18 @@ const ServersDashboard = () => {
         }
     });
 
+    const handleRemoveNodeFromPool = run(async (poolId, serverId, poolName, serverName) => {
+        if (!confirmed(`Remove "${serverName}" from Compute Pool "${poolName}"? It will become a standalone node.`)) return;
+        setNetworkBusy(true);
+        try {
+            await pools.removeNode(poolId, serverId);
+            await reloadNetworks();
+            list.refresh();
+        } finally {
+            setNetworkBusy(false);
+        }
+    });
+
     const rotate = run(async (server) => {
         if (!confirmed(`Issue a new token for "${server.name}"? The running agent stops working until it gets the new one.`)) return;
         open('token', await servers.rotateToken(server.id));
@@ -606,6 +618,9 @@ const ServersDashboard = () => {
                     onSelectSubnet={handleSelectSubnet}
                     onCreatePoolFromFabric={(fabric) => open('create_pool_fabric', fabric)}
                     onMergeIntoPool={(fabric) => open('merge_pool_fabric', fabric)}
+                    onMergePools={(fabric, poolGroups) => open('merge_pools', { fabric, poolGroups })}
+                    onRemoveNodeFromPool={handleRemoveNodeFromPool}
+                    onOpenPool={(poolId) => openTab('pools', poolId)}
                     busy={networkBusy}
                     canManageAll={canManageAll}
                     canManageAny={canManageAny}
@@ -686,6 +701,19 @@ const ServersDashboard = () => {
                             fabric={modal.item}
                             serversById={serversById}
                             canManageServer={owns}
+                            onMerged={() => {
+                                close();
+                                list.refresh();
+                                reloadNetworks();
+                            }}
+                        />
+                    )}
+                    {modal.type === 'merge_pools' && (
+                        <MergePoolsModal
+                            poolOptions={modal.item.poolGroups}
+                            initialTargetId={modal.item.poolGroups[0]?.id}
+                            initialSourceId={modal.item.poolGroups[1]?.id}
+                            title={`MERGE COMPUTE POOLS IN ${modal.item.fabric.subnet}`}
                             onMerged={() => {
                                 close();
                                 list.refresh();

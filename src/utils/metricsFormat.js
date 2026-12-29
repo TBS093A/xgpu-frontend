@@ -40,6 +40,10 @@ export const METRIC_META = {
     context_length: { label: 'Context Length', short: 'Ctx', unit: 'tok', decimals: 0 },
     kv_cache_quant: { label: 'KV Cache Quant', short: 'KV Quant', unit: '' },
     compile_model: { label: 'Torch Compile', short: 'Compile', unit: '' },
+    draft_ai_model_id: { label: 'Speculative Draft Model', short: 'Draft Model', unit: '' },
+    draft_max: { label: 'Draft Tokens', short: 'Draft Max', unit: '' },
+    compression_ratio: { label: 'Compression Ratio', short: 'Ratio', unit: '×', decimals: 2 },
+    output_mb: { label: 'Output Size', short: 'Size', unit: 'MB', decimals: 1 },
 };
 
 const ACRONYMS = new Set([

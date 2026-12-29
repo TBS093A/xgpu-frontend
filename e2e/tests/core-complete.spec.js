@@ -326,12 +326,12 @@ test('3D viewer renders COLMAP .ply point clouds and .splat Gaussian splats clea
     expect(splatPut.ok()).toBeTruthy();
 
     // Verify .ply point cloud viewer renders cleanly with point stats & Point Size slider
-    await signIn(frank, `view=models3d&id=${plyModel.id}`);
+    await signIn(frank, `view=3d-models&id=${plyModel.id}`);
     await expect(page.getByTestId('threed-viewer-stats')).toContainText('3 points', { timeout: 15_000 });
     await expect(page.getByTestId('point-size-slider')).toBeVisible();
 
     // Verify .splat Gaussian splat viewer renders cleanly with splat stats
-    await signIn(frank, `view=models3d&id=${splatModel.id}`);
+    await signIn(frank, `view=3d-models&id=${splatModel.id}`);
     await expect(page.getByTestId('threed-viewer-stats')).toContainText('2 splats', { timeout: 15_000 });
     await expect(page.getByTestId('point-size-slider')).toBeVisible();
 });

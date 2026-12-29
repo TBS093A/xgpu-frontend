@@ -240,6 +240,14 @@ export function ThreeDViewer({
                 }
                 loadedRoot = root;
 
+                const box = new THREE.Box3().setFromObject(root);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                setStats({
+                    ...collectStats(root),
+                    dims: `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}`,
+                });
+
                 const width = Math.max(host.clientWidth || 560, 260);
                 const height = Math.max(host.clientHeight || 360, 260);
 
@@ -247,7 +255,7 @@ export function ThreeDViewer({
                 scene.background = new THREE.Color(0x0b101b);
 
                 const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 2000);
-                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default' });
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
                 renderer.setSize(width, height);
                 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -266,9 +274,6 @@ export function ThreeDViewer({
                 scene.add(fillLight);
 
                 // Center and normalize model scale to fit comfortably in a 2.4-unit view box
-                const box = new THREE.Box3().setFromObject(root);
-                const size = box.getSize(new THREE.Vector3());
-                const center = box.getCenter(new THREE.Vector3());
                 const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
                 const scale = 2.4 / maxDim;
                 root.scale.multiplyScalar(scale);
@@ -302,11 +307,6 @@ export function ThreeDViewer({
                     camera,
                     defaultCam: { pos: camPos.clone(), target: target.clone() },
                 };
-
-                setStats({
-                    ...collectStats(root),
-                    dims: `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}`,
-                });
                 setStatus('ready');
 
                 resizeObserver = new ResizeObserver(() => {

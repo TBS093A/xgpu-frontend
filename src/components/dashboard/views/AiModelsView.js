@@ -10,6 +10,7 @@ import { ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
 import { Badge, DetailRows, Message, Modal, Spinner, StatusText, Tabs, errorText } from '../../ui';
 import { useSelection } from '../DashboardContext';
+import { StorageSummaryBar } from '../StorageSummaryBar';
 import {
     RenameForm,
     UploadProgress,
@@ -457,6 +458,7 @@ const fileName = (model, key) => (key.startsWith(model.path) ? key.slice(model.p
 
 const columns = [
     { label: 'Name', value: (model) => model.name },
+    { label: 'Size', value: (model) => (model.size_bytes != null ? formatBytes(model.size_bytes) : '-') },
     { label: 'Visibility', value: (model) => (model.is_public ? 'Public' : 'Private') },
     { label: 'Owner', value: (model) => `user #${model.user_id}` },
 ];
@@ -494,6 +496,7 @@ const AIModelsDashboard = () => {
                 rows={[
                     ['ID', model.id],
                     ['Name', model.name],
+                    ['Size', model.size_bytes != null ? formatBytes(model.size_bytes) : '-'],
                     ['Visibility', model.is_public ? 'Public' : 'Private'],
                     ['Owner', `user #${model.user_id}`],
                     ['Storage prefix', model.path],
@@ -528,6 +531,7 @@ const AIModelsDashboard = () => {
 
     return (
         <>
+            <StorageSummaryBar section="ai_models" reloadKey={list.items.length} />
             <ResourceList
                 title="AI Models"
                 resource={list}

@@ -32,4 +32,7 @@ export const models3d = {
 
     /** List rows carry no URLs; the detail does (presigned, short-lived). */
     downloadUrl: (id) => resource.get(id).then((model) => model.download_url),
+
+    /** Trigger a fast Blender worker export of a .blend model to an interactive browser preview.glb. */
+    generatePreview: (id) => client.post(`${resource.itemPath(id)}/preview`).then(data),
 };

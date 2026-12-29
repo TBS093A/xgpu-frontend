@@ -2,6 +2,7 @@
 // columns, rows, an empty state and row actions, loaded through useAsync's state.
 import React from 'react';
 import { AsyncContent, EmptyState } from './ui';
+import { RowActionsMenu } from './RowActionsMenu';
 
 /**
  * @param columns [{ label, render: row => node }]
@@ -31,17 +32,24 @@ export function DataTable({ columns, rows, actions, empty, rowKey = (row) => row
                             ))}
                             {actions && (
                                 <td className="cell-actions">
-                                    {actions(row).map((action) => (
-                                        <button
-                                            key={action.label}
-                                            type="button"
-                                            className={action.className || 'update-button'}
-                                            onClick={() => action.onClick(row)}
-                                            disabled={action.disabled}
-                                        >
-                                            {action.label}
-                                        </button>
-                                    ))}
+                                    {(() => {
+                                        const rowActions = (actions(row) || []).filter(Boolean);
+                                        if (rowActions.length <= 1) {
+                                            return rowActions.map((action) => (
+                                                <button
+                                                    key={action.label}
+                                                    type="button"
+                                                    className={action.className || 'update-button'}
+                                                    onClick={() => action.onClick(row)}
+                                                    disabled={action.disabled}
+                                                    title={action.title}
+                                                >
+                                                    {action.label}
+                                                </button>
+                                            ));
+                                        }
+                                        return <RowActionsMenu actions={rowActions} item={row} />;
+                                    })()}
                                 </td>
                             )}
                         </tr>

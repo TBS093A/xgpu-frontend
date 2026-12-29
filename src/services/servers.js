@@ -43,4 +43,7 @@ export const servers = {
     /** Replace, add/remove, or reset a compute node's workload capabilities. */
     updateCapabilities: (id, payload) =>
         client.patch(`${resource.itemPath(id)}/capabilities`, payload).then(data),
+
+    /** Count ONLINE schedulable workers available to the caller, overall and per workload capability. */
+    availability: () => client.get('/servers/availability').then(data),
 };

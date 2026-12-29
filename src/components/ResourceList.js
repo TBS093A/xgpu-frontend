@@ -4,6 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { MAX_PAGE_LIMIT } from '../services';
 import { EmptyState, Message, Skeleton, errorText } from './ui';
+import { RowActionsMenu } from './RowActionsMenu';
 import { useDashboard } from './dashboard/DashboardContext';
 
 const PAGE_SIZES = [5, 10, 25, 50, MAX_PAGE_LIMIT];
@@ -101,23 +102,8 @@ function Row({ item, columns, actions, selected, onToggle }) {
                 </td>
             ))}
             {actions && (
-                <td>
-                    <div className="action-buttons">
-                        {actions(item).map((action) => (
-                            <button
-                                key={action.label}
-                                type="button"
-                                className={action.className || 'update-button'}
-                                disabled={action.disabled}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    action.onClick(item);
-                                }}
-                            >
-                                {action.label}
-                            </button>
-                        ))}
-                    </div>
+                <td className="actions-cell">
+                    <RowActionsMenu actions={actions} item={item} />
                 </td>
             )}
         </tr>

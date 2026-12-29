@@ -12,6 +12,7 @@ import { ResourceList } from '../../ResourceList';
 import { ShareWithGroup } from '../../ShareWithGroup';
 import { DetailRows, Modal, confirmed } from '../../ui';
 import { useDashboard, useSelection } from '../DashboardContext';
+import { StorageSummaryBar } from '../StorageSummaryBar';
 import {
     RenameForm,
     UploadProgress,
@@ -85,6 +86,7 @@ const columns = [
     { label: 'Name', value: (dataset) => dataset.name },
     { label: 'Status', value: status },
     { label: 'Files', value: (dataset) => (datasets.isSealed(dataset) ? dataset.file_count : '-') },
+    { label: 'Size', value: (dataset) => (dataset.size_bytes != null ? formatBytes(dataset.size_bytes) : '-') },
     { label: 'Visibility', value: (dataset) => (dataset.is_public ? 'Public' : 'Private') },
 ];
 
@@ -165,6 +167,7 @@ const DatasetsDashboard = () => {
 
     return (
         <>
+            <StorageSummaryBar section="datasets" reloadKey={list.items.length + uploads} />
             <ResourceList
                 title="Datasets"
                 resource={list}

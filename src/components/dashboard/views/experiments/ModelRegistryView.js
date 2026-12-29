@@ -1,19 +1,19 @@
-// Model registry: families of model versions (immutable artifacts by digest), their promotion
-// STAGING -> PRODUCTION -> ARCHIVED with aliases, and the lineage of a version.
-import React from 'react';
+// Model registry: standardized on <ResourceList> backed by GET /models/v1/families.
+// Click any family row to inspect immutable versions, register new versions, promote stages, and trace lineage.
+import React, { useCallback, useMemo } from 'react';
 import { modelRegistry } from '../../../../services';
 import { useAsync } from '../../../../hooks/useAsync';
-import { useRecent } from '../../../../hooks/useRecent';
-import { shortId } from '../../../../utils/format';
+import { useClientResource } from '../../../../hooks/useClientResource';
+import { formatDate, shortId } from '../../../../utils/format';
 import { DataTable } from '../../../DataTable';
-import { AsyncContent, Badge, CopyButton, DetailRows, Modal } from '../../../ui';
+import { ResourceList } from '../../../ResourceList';
+import { AsyncContent, Badge, CopyButton, DetailRows, Modal, confirmed } from '../../../ui';
 import { useDashboard, useSelection } from '../../DashboardContext';
 import { useActionRunner, useModal } from '../../common';
 import { useProjectNames } from '../../projectOptions';
 import { FamilyForm, PromoteForm, VersionForm } from './ExperimentForms';
-import { RecentWorkspace, tagList } from './RecentWorkspace';
+import { tagList } from './RecentWorkspace';
 
-const RECENT_KEY = 'xgpu.recent.model-families';
 const STAGE_TONES = { STAGING: 'queued', PRODUCTION: 'success', ARCHIVED: 'neutral' };
 const StageBadge = ({ stage }) => <Badge tone={STAGE_TONES[stage] || 'neutral'}>{stage}</Badge>;
 
@@ -30,7 +30,7 @@ function Lineage({ versionId }) {
                     <DetailRows
                         rows={[
                             ['Family', version.family_name],
-                            ['Version', version.version],
+                            ['Version', `v${version.version}`],
                             ['Stage', <StageBadge stage={version.stage} />],
                             ['Aliases', tagList(version.aliases)],
                             ['Artifact', <code>{version.artifact_uri}</code>],
@@ -64,10 +64,16 @@ function FamilyDetails({ family, projectName, onVersion }) {
             <h3>{family.name}</h3>
             <DetailRows
                 rows={[
-                    ['ID', <span className="inline-copy">{family.id} <CopyButton text={family.id} /></span>],
+                    [
+                        'ID',
+                        <span className="inline-copy">
+                            {family.id} <CopyButton text={family.id} />
+                        </span>,
+                    ],
                     ['Project', projectName(family.project_id)],
                     ['Framework', family.framework],
                     ['License', family.license || undefined],
+                    ['Created', family.created_at ? formatDate(family.created_at) : undefined],
                 ]}
             />
             {family.model_card && <pre className="code-block model-card">{family.model_card}</pre>}
@@ -90,7 +96,11 @@ function FamilyDetails({ family, projectName, onVersion }) {
                     { label: 'Promote', onClick: () => open('promote', version) },
                     { label: 'Lineage', onClick: () => open('lineage', version) },
                 ]}
-                empty={{ icon: 'fa-cube', title: 'No versions registered here yet.', text: 'Register the artifact of a trained run; it starts in STAGING.' }}
+                empty={{
+                    icon: 'fa-cube',
+                    title: 'No versions registered here yet.',
+                    text: 'Register the artifact of a trained run; it starts in STAGING.',
+                }}
             />
             {modal && (
                 <Modal onClose={close}>
@@ -121,61 +131,87 @@ function FamilyDetails({ family, projectName, onVersion }) {
 
 const ModelRegistryDashboard = () => {
     const [selectedId, select] = useSelection();
-    const recent = useRecent(RECENT_KEY);
     const projectName = useProjectNames();
     const { modal, open, close } = useModal();
     const { notice, run } = useActionRunner();
 
-    const upsertVersion = (family, version) =>
-        recent.remember({
-            ...family,
-            versions: [version, ...(family.versions || []).filter((other) => other.id !== version.id)],
-        });
+    const fetcher = useCallback(
+        (filters) =>
+            modelRegistry
+                .listFamilies(filters?.project_id ? { project_id: Number(filters.project_id) } : {})
+                .then((res) => res.families || []),
+        [],
+    );
+    const resource = useClientResource(fetcher, { selectedId, initialLimit: 10 });
 
-    // No family endpoint: a version id opens its lineage (which names the family).
-    const openVersion = run(async (id) => {
-        await modelRegistry.lineage(id);
-        open('lineage', { id });
-        return null;
+    const upsertVersion = (family, version) => {
+        const nextVersions = [version, ...(family.versions || []).filter((other) => other.id !== version.id)];
+        resource.upserted({ ...family, versions: nextVersions, version_count: nextVersions.length });
+        resource.refresh();
+    };
+
+    const removeFamily = run(async (family) => {
+        if (!confirmed(`Delete model family "${family.name}" and its ${family.version_count || 0} version(s)?`)) return null;
+        await modelRegistry.removeFamily(family.id);
+        resource.removed(family.id);
+        if (String(selectedId) === String(family.id)) select(null);
+        return `Deleted model family ${family.name}`;
     });
+
+    const columns = useMemo(
+        () => [
+            { label: 'Family', value: (family) => family.name, render: (family) => <strong>{family.name}</strong> },
+            { label: 'Project', value: (family) => projectName(family.project_id) },
+            { label: 'Framework', value: (family) => family.framework },
+            {
+                label: 'Versions',
+                value: (family) => (family.versions || []).length,
+                render: (family) => <Badge tone={(family.versions || []).length ? 'info' : 'neutral'}>{(family.versions || []).length}</Badge>,
+            },
+            {
+                label: 'Production',
+                value: (family) => {
+                    const live = (family.versions || []).find((v) => v.stage === 'PRODUCTION');
+                    return live ? `v${live.version}` : '';
+                },
+                render: (family) => {
+                    const live = (family.versions || []).find((version) => version.stage === 'PRODUCTION');
+                    return live ? <Badge tone="success">v{live.version}</Badge> : '-';
+                },
+            },
+        ],
+        [projectName],
+    );
 
     return (
         <>
-            <RecentWorkspace
-                recent={recent}
-                columns={[
-                    { label: 'Family', render: (family) => family.name },
-                    { label: 'Project', render: (family) => projectName(family.project_id) },
-                    { label: 'Framework', render: (family) => family.framework },
-                    {
-                        label: 'Production',
-                        render: (family) => {
-                            const live = (family.versions || []).find((version) => version.stage === 'PRODUCTION');
-                            return live ? <Badge tone="success">v{live.version}</Badge> : '-';
-                        },
-                    },
-                ]}
-                open={{ label: 'VERSION ID → LINEAGE', placeholder: 'model version id', load: openVersion }}
-                createLabel="New family"
-                onCreate={() => open('create')}
+            <ResourceList
+                title="Model Registry"
+                resource={resource}
+                notice={notice}
+                columns={columns}
+                actions={(family) => [{ label: 'Delete', className: 'delete-button', onClick: removeFamily }]}
                 selectedId={selectedId}
                 onSelect={select}
-                notice={notice}
-                empty={{ icon: 'fa-cubes', title: 'No model families yet.', text: 'Version trained models, promote them to production and trace where they came from.' }}
-                renderDetails={(family) => <FamilyDetails key={family.id} family={family} projectName={projectName} onVersion={upsertVersion} />}
+                onCreate={() => open('create')}
+                createLabel="New family"
+                emptyText="No model families yet."
+                emptyIcon="fa-cubes"
+                emptyHint="Version trained models, promote them to production and trace where they came from."
+                renderDetails={(family) => (
+                    <FamilyDetails key={family.id} family={family} projectName={projectName} onVersion={upsertVersion} />
+                )}
             />
             {modal && (
-                <Modal onClose={close}>
-                    {modal.type === 'create' && (
-                        <FamilyForm
-                            onCreated={(family) => {
-                                recent.remember({ ...family, versions: [] });
-                                close();
-                                select(family.id);
-                            }}
-                        />
-                    )}
-                    {modal.type === 'lineage' && <Lineage versionId={modal.item.id} />}
+                <Modal onClose={close} label="New model family">
+                    <FamilyForm
+                        onCreated={(family) => {
+                            resource.upserted({ ...family, versions: [], version_count: 0 });
+                            close();
+                            select(family.id);
+                            resource.refresh();
+                        }}
+                    />
                 </Modal>
             )}
         </>

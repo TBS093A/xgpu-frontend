@@ -192,7 +192,7 @@ test('Serving scoped OpenAI API keys, Embeddings Cosine Similarity Try It, Pipel
 
     // Multi-step Pipelines UI presets render cleanly
     await signIn(dave, 'view=pipelines');
-    await page.getByRole('button', { name: /New Pipeline/ }).click();
+    await page.getByRole('button', { name: /New Pipeline/ }).first().click();
     const pipeDialog = page.getByRole('dialog');
     await expect(pipeDialog).toContainText('Photogrammetry');
     await page.keyboard.press('Escape');

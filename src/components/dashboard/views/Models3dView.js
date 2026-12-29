@@ -16,7 +16,7 @@ import { StorageSummaryBar } from '../StorageSummaryBar';
 import { RenameForm, UploadProgress, baseName, deleteAction, useActionRunner, useModal, useUpload } from '../common';
 import { JobForm } from './jobs/JobForm';
 
-const MODEL_HELP = 'Supported for live browser 3D preview: .glb, .gltf, .obj, .stl, .ply, and .blend (via GLB export). Blender rendering needs .blend.';
+const MODEL_HELP = 'Supported for live browser 3D preview: .glb, .gltf, .obj, .stl, .ply (mesh & COLMAP point clouds), .splat (Gaussian splatting), and .blend (via GLB export). Blender rendering needs .blend.';
 const isBlendModel = (model) => (model?.extension || '').toLowerCase().replace(/^\./, '') === 'blend';
 const isGltfModel = (model) => ['glb', 'gltf'].includes((model?.extension || '').toLowerCase().replace(/^\./, ''));
 

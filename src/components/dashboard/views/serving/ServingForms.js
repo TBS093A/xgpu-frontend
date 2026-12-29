@@ -120,24 +120,24 @@ export function EndpointForm({ onCreated }) {
             });
             setOptPlan(plan);
             const rec = plan?.recommended_params || {};
-            if (rec.task) form.set('task', rec.task);
-            if (rec.runtime) form.set('runtime', rec.runtime);
-            if (rec.device) form.set('device', rec.device);
-            if (rec.quantization) form.set('quantization', rec.quantization);
-            if (rec.kv_cache_quant) form.set('kv_cache_quant', rec.kv_cache_quant);
-            if (rec.parallel_slots != null) form.set('parallel_slots', String(rec.parallel_slots));
-            if (rec.context_length != null) form.set('context_length', String(rec.context_length));
-            if (rec.sharding_strategy) form.set('sharding_strategy', rec.sharding_strategy);
-            if (rec.nodes != null) form.set('nodes', String(rec.nodes));
-            if (rec.interconnect) form.set('interconnect', rec.interconnect);
-            if (Array.isArray(rec.shard_weights)) {
-                form.set('shard_weights', rec.shard_weights.map((w) => Math.round(w * 100)).join(', '));
-            } else {
-                form.set('shard_weights', 'auto');
-            }
+            const patch = {};
+            if (rec.task) patch.task = rec.task;
+            if (rec.runtime) patch.runtime = rec.runtime;
+            if (rec.device) patch.device = rec.device;
+            if (rec.quantization) patch.quantization = rec.quantization;
+            if (rec.kv_cache_quant) patch.kv_cache_quant = rec.kv_cache_quant;
+            if (rec.parallel_slots != null) patch.parallel_slots = String(rec.parallel_slots);
+            if (rec.context_length != null) patch.context_length = String(rec.context_length);
+            if (rec.sharding_strategy) patch.sharding_strategy = rec.sharding_strategy;
+            if (rec.nodes != null) patch.nodes = String(rec.nodes);
+            if (rec.interconnect) patch.interconnect = rec.interconnect;
+            patch.shard_weights = Array.isArray(rec.shard_weights)
+                ? rec.shard_weights.map((w) => Math.round(w * 100)).join(', ')
+                : 'auto';
             if (rec.draft_model_id != null) {
-                form.set('draft_ai_model_id', String(rec.draft_model_id));
+                patch.draft_ai_model_id = String(rec.draft_model_id);
             }
+            form.setValues((prev) => ({ ...prev, ...patch }));
         } catch (err) {
             setOptError(errorText(err));
         } finally {

@@ -1,5 +1,5 @@
 // Forms of the Serving view: a new endpoint, a new revision, the traffic split, a test request.
-import React from 'react';
+import React, { useState } from 'react';
 import {
     MAX_PAGE_LIMIT,
     SERVING_DEVICES,
@@ -17,6 +17,7 @@ import { useAsync } from '../../../../hooks/useAsync';
 import { rules, validator } from '../../../../utils/validation';
 import { Field } from '../../../forms/Field';
 import { Form, useForm } from '../../../forms/Form';
+import { Badge, Message, errorText } from '../../../ui';
 import { optionsOf } from '../../common';
 export { TryItPanel as InvokeForm } from './TryItPanel';
 
@@ -103,6 +104,47 @@ export function EndpointForm({ onCreated }) {
         validateEndpoint,
     );
     const { values } = form;
+    const [optPlan, setOptPlan] = useState(null);
+    const [optBusy, setOptBusy] = useState(false);
+    const [optError, setOptError] = useState(null);
+
+    const runAutoOptimize = async () => {
+        if (!values.ai_model_id || optBusy) return;
+        setOptBusy(true);
+        setOptError(null);
+        try {
+            const plan = await endpoints.optimizePlan({
+                ai_model_id: Number(values.ai_model_id),
+                target_context_length: Number(values.context_length || 4096),
+                prefer_throughput: true,
+            });
+            setOptPlan(plan);
+            const rec = plan?.recommended_params || {};
+            if (rec.task) form.set('task', rec.task);
+            if (rec.runtime) form.set('runtime', rec.runtime);
+            if (rec.device) form.set('device', rec.device);
+            if (rec.quantization) form.set('quantization', rec.quantization);
+            if (rec.kv_cache_quant) form.set('kv_cache_quant', rec.kv_cache_quant);
+            if (rec.parallel_slots != null) form.set('parallel_slots', String(rec.parallel_slots));
+            if (rec.context_length != null) form.set('context_length', String(rec.context_length));
+            if (rec.sharding_strategy) form.set('sharding_strategy', rec.sharding_strategy);
+            if (rec.nodes != null) form.set('nodes', String(rec.nodes));
+            if (rec.interconnect) form.set('interconnect', rec.interconnect);
+            if (Array.isArray(rec.shard_weights)) {
+                form.set('shard_weights', rec.shard_weights.map((w) => Math.round(w * 100)).join(', '));
+            } else {
+                form.set('shard_weights', 'auto');
+            }
+            if (rec.draft_model_id != null) {
+                form.set('draft_ai_model_id', String(rec.draft_model_id));
+            }
+        } catch (err) {
+            setOptError(errorText(err));
+        } finally {
+            setOptBusy(false);
+        }
+    };
+
     const create = async () =>
         onCreated(
             await endpoints.create({
@@ -165,6 +207,68 @@ export function EndpointForm({ onCreated }) {
         <Form title="NEW ENDPOINT" onSubmit={create} submitLabel="CREATE ENDPOINT" disabled={!form.isValid}>
             <Field {...form.field('name')} label="NAME" placeholder="captions-prod" />
             <Field {...form.field('ai_model_id')} label="MODEL" type="select" options={modelOptions} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', margin: '0.25rem 0 0.75rem', flexWrap: 'wrap' }}>
+                <button
+                    type="button"
+                    className="xg-btn xg-btn--secondary xg-btn--sm"
+                    disabled={!values.ai_model_id || optBusy}
+                    onClick={runAutoOptimize}
+                    data-testid="auto-optimize-btn"
+                >
+                    <i className="fas fa-wand-magic-sparkles" aria-hidden="true" />{' '}
+                    {optBusy ? 'Profiling GPUs…' : 'Auto-Optimize for my GPUs'}
+                </button>
+                <small className="xg-help" style={{ margin: 0 }}>
+                    Inspects VRAM, model weights (GGUF/safetensors), sharding &amp; draft models and fills optimal params.
+                </small>
+            </div>
+            {optError && <Message>{optError}</Message>}
+            {optPlan && (
+                <div
+                    data-testid="auto-optimize-plan"
+                    style={{
+                        marginBottom: '0.85rem',
+                        padding: '0.75rem 0.9rem',
+                        borderRadius: 8,
+                        background: 'rgba(56,189,248,0.06)',
+                        border: '1px solid rgba(56,189,248,0.25)',
+                        fontSize: '0.84rem',
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: 6 }}>
+                        <strong>GPU Profiler Plan</strong>
+                        <Badge tone={optPlan.fit_status === 'single_gpu' ? 'success' : optPlan.fit_status === 'multi_host_sharded' ? 'info' : 'warning'}>
+                            {optPlan.fit_status}
+                        </Badge>
+                        {optPlan.vram_estimate && (
+                            <Badge tone="neutral">
+                                Est. VRAM: {optPlan.vram_estimate.total_mb} MB (weights {optPlan.vram_estimate.weights_mb} + KV {optPlan.vram_estimate.kv_cache_mb})
+                            </Badge>
+                        )}
+                        {optPlan.estimated_speedup?.label && <Badge tone="info">{optPlan.estimated_speedup.label}</Badge>}
+                    </div>
+                    {optPlan.placement_nodes?.length > 0 && (
+                        <div style={{ marginBottom: 6 }}>
+                            {optPlan.placement_nodes.map((n) => (
+                                <div key={n.server_id} style={{ opacity: 0.9 }}>
+                                    • <strong>{n.server_name}</strong> ({n.gpu_name}, {n.vram_mb} MB VRAM) →{' '}
+                                    <strong>{n.share_pct}%</strong> (~{n.estimated_vram_mb} MB)
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {(optPlan.recommendations || []).map((tip, i) => (
+                        <div key={i} style={{ opacity: 0.85 }}>
+                            ✓ {tip}
+                        </div>
+                    ))}
+                    {(optPlan.warnings || []).map((warn, i) => (
+                        <div key={i} style={{ color: '#f59e0b' }}>
+                            ⚠ {warn}
+                        </div>
+                    ))}
+                </div>
+            )}
             <div className="form-row">
                 <Field {...form.field('task')} label="TASK" type="select" options={optionsOf(SERVING_TASKS)} />
                 <Field {...form.field('runtime')} label="RUNTIME" type="select" options={optionsOf(SERVING_RUNTIMES)} />

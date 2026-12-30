@@ -72,10 +72,10 @@ jobs:
           repository: TBS093A/xgpu-frontend
           ref: ${{ steps.tests.outputs.ref }}
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.frontend_image_artifact != ''
         with: { name: "${{ inputs.frontend_image_artifact }}", path: .images/frontend }
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.backend_image_artifact != ''
         with: { name: "${{ inputs.backend_image_artifact }}", path: .images/backend }
       - name: images under test

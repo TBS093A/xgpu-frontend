@@ -23,6 +23,7 @@ const PROVISION_KINDS = [
     { value: 'python_runtime', label: 'Python AI runtime (uv + torch + packages)' },
     { value: 'install_tools', label: 'Install host tools (llama.cpp / Blender / FFmpeg / COLMAP)' },
     { value: 'agent_upgrade', label: 'Upgrade xgpu-agent binary (SHA-256 verified self-update)' },
+    { value: 'desktop_upgrade', label: 'Upgrade XGPU Desktop app (SHA-256 verified silent update)' },
     { value: 'docker_image', label: 'Pre-pull Docker workload image' },
     { value: 'verify_tools', label: 'Verify native tools (llama-server / blender / ffmpeg / colmap / python)' },
 ];
@@ -42,13 +43,21 @@ function splitCsv(raw) {
 }
 
 function ProvisionServerForm({ server, onProvisioned }) {
+    const defaultKind = server.update_available
+        ? 'agent_upgrade'
+        : server.desktop_update_available
+          ? 'desktop_upgrade'
+          : server.agent_runner === 'docker'
+            ? 'docker_image'
+            : 'python_runtime';
     const form = useForm({
-        kind: server.update_available ? 'agent_upgrade' : server.agent_runner === 'docker' ? 'docker_image' : 'python_runtime',
+        kind: defaultKind,
         preset: 'ai-default',
         python_version: '',
         extra_packages: '',
         image: '',
         version: server.latest_agent_version || 'latest',
+        desktop_version: server.latest_desktop_version || 'latest',
         tools: 'blender, ffmpeg, colmap, python',
     });
     const { values } = form;
@@ -69,6 +78,8 @@ function ProvisionServerForm({ server, onProvisioned }) {
             payload.tools = installTools;
         } else if (values.kind === 'agent_upgrade') {
             payload.version = values.version.trim() || 'latest';
+        } else if (values.kind === 'desktop_upgrade') {
+            payload.version = values.desktop_version.trim() || 'latest';
         } else if (values.kind === 'docker_image') {
             payload.image = values.image.trim();
         } else if (values.kind === 'verify_tools') {
@@ -142,8 +153,16 @@ function ProvisionServerForm({ server, onProvisioned }) {
                 <Field
                     {...form.field('version')}
                     label="TARGET AGENT RELEASE"
-                    placeholder="latest (or e.g. v0.19.0)"
+                    placeholder="latest (or e.g. v0.20.0)"
                     help="Downloads the official GitHub Release binary, verifies its SHA-256 digest, swaps atomically, and restarts the agent automatically."
+                />
+            )}
+            {values.kind === 'desktop_upgrade' && (
+                <Field
+                    {...form.field('desktop_version')}
+                    label="TARGET XGPU DESKTOP RELEASE"
+                    placeholder="latest (or e.g. v0.9.0)"
+                    help="Downloads the official XGPU Desktop installer, verifies its SHA-256 digest, installs silently (/S on Windows), and relaunches XGPU Desktop with the agent running."
                 />
             )}
             {values.kind === 'docker_image' && (
@@ -351,6 +370,11 @@ const columns = [
                         ↑ {server.latest_agent_version}
                     </Badge>
                 )}
+                {server.desktop_update_available && server.latest_desktop_version && (
+                    <Badge tone="warning" title={`New XGPU Desktop release ${server.latest_desktop_version} available`}>
+                        Desktop ↑ {server.latest_desktop_version}
+                    </Badge>
+                )}
             </span>
         ),
     },
@@ -529,16 +553,40 @@ const ServersDashboard = () => {
         return `Agent upgrade to ${target} dispatched to "${server.name}"`;
     });
 
+    const upgradeDesktop = run(async (server) => {
+        const target = server.latest_desktop_version || 'latest';
+        if (
+            !confirmed(
+                `Upgrade XGPU Desktop on "${server.name}" to ${target}? The agent downloads the SHA-256-verified installer, installs silently, and relaunches XGPU Desktop automatically.`,
+            )
+        ) {
+            return;
+        }
+        await servers.provision(server.id, { kind: 'desktop_upgrade', version: target });
+        setProvisionTick((n) => n + 1);
+        select(server.id);
+        return `XGPU Desktop upgrade to ${target} dispatched to "${server.name}"`;
+    });
+
     const actions = (server) => [
         { label: 'Telemetry', onClick: () => open('telemetry', server) },
         ...(owns(server)
             ? [
-                  ...(server.update_available
+                  {
+                      label: server.update_available
+                          ? `Upgrade agent (${server.latest_agent_version || 'latest'})`
+                          : `Upgrade / reinstall agent (${server.latest_agent_version || 'latest'})`,
+                      icon: 'fa-arrow-up',
+                      onClick: () => upgradeAgent(server),
+                  },
+                  ...(server.desktop_version || server.agent_runner === 'native'
                       ? [
                             {
-                                label: `Upgrade agent (${server.latest_agent_version || 'latest'})`,
-                                icon: 'fa-arrow-up',
-                                onClick: () => upgradeAgent(server),
+                                label: server.desktop_update_available
+                                    ? `Upgrade Desktop (${server.latest_desktop_version || 'latest'})`
+                                    : `Upgrade XGPU Desktop (${server.latest_desktop_version || 'latest'})`,
+                                icon: 'fa-desktop',
+                                onClick: () => upgradeDesktop(server),
                             },
                         ]
                       : []),
@@ -574,6 +622,9 @@ const ServersDashboard = () => {
                   agent_runner: polled.agent_runner,
                   latest_agent_version: polled.latest_agent_version,
                   update_available: polled.update_available,
+                  desktop_version: polled.desktop_version,
+                  latest_desktop_version: polled.latest_desktop_version,
+                  desktop_update_available: polled.desktop_update_available,
                   address: polled.address,
                   public_ip: polled.public_ip,
                   network_interfaces: polled.network_interfaces,
@@ -603,18 +654,50 @@ const ServersDashboard = () => {
                                 {liveServer.update_available && liveServer.latest_agent_version && (
                                     <Badge tone="warning">Update available → {liveServer.latest_agent_version}</Badge>
                                 )}
-                                {owns(liveServer) && liveServer.update_available && (
+                                {owns(liveServer) && (
                                     <button
                                         type="button"
-                                        className="xg-btn xg-btn--secondary"
+                                        className={liveServer.update_available ? 'xg-btn xg-btn--secondary' : 'xg-btn xg-btn--ghost'}
                                         style={{ padding: '0.12rem 0.5rem', fontSize: '0.75rem' }}
                                         onClick={() => upgradeAgent(liveServer)}
                                     >
-                                        <i className="fas fa-arrow-up" aria-hidden="true" /> Upgrade agent
+                                        <i className="fas fa-arrow-up" aria-hidden="true" />{' '}
+                                        {liveServer.update_available ? 'Upgrade agent' : 'Reinstall / upgrade'}
                                     </button>
                                 )}
                             </span>,
                         ],
+                        ...(liveServer.desktop_version || liveServer.agent_runner === 'native'
+                            ? [
+                                  [
+                                      'XGPU Desktop',
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                          <span>
+                                              {liveServer.desktop_version
+                                                  ? liveServer.desktop_version.startsWith('v')
+                                                      ? liveServer.desktop_version
+                                                      : `v${liveServer.desktop_version}`
+                                                  : 'unreported (<= v0.8.0)'}
+                                          </span>
+                                          {liveServer.desktop_update_available && liveServer.latest_desktop_version && (
+                                              <Badge tone="warning">Update available → {liveServer.latest_desktop_version}</Badge>
+                                          )}
+                                          {owns(liveServer) && (
+                                              <button
+                                                  type="button"
+                                                  className={
+                                                      liveServer.desktop_update_available ? 'xg-btn xg-btn--secondary' : 'xg-btn xg-btn--ghost'
+                                                  }
+                                                  style={{ padding: '0.12rem 0.5rem', fontSize: '0.75rem' }}
+                                                  onClick={() => upgradeDesktop(liveServer)}
+                                              >
+                                                  <i className="fas fa-desktop" aria-hidden="true" /> Upgrade Desktop
+                                              </button>
+                                          )}
+                                      </span>,
+                                  ],
+                              ]
+                            : []),
                         [
                             'Capabilities',
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>

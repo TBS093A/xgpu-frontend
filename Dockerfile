@@ -13,7 +13,7 @@ COPY . .
 RUN npm run build
 
 # Runtime stage: unprivileged nginx (uid 101) serving the static files on 8080
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 
 # Pick up Alpine security fixes newer than the base image (Trivy image gate)
 USER root

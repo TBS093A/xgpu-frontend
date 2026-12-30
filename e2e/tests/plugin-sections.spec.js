@@ -210,3 +210,141 @@ test('a project frame requires one user confirmation and a fresh registry grant'
     await expect.poll(() => changes.length).toBe(1);
     expect(changes[0]).toMatchObject({ project_id: 7, input: { profile: 'lab' }, idempotency_key: expect.any(String) });
 });
+
+test('plugin UX overhaul: auto-project, chip arrays, collapsible advanced, clickable inspect & rich diff/task output', async ({ page, backend, signIn }) => {
+    const user = await backend.user('plugin-ux');
+    const uxPlugin = {
+        ...PLUGIN,
+        plugin_id: 'xgpu-ux',
+        name: 'UX Demo',
+        tool_namespace: 'ux',
+        operations: [
+            {
+                name: 'ux.list_missions',
+                summary: 'List missions',
+                mode: 'sync',
+                mutating: false,
+                input_schema: { type: 'object', required: ['project_id'], properties: { project_id: { type: 'integer' } } },
+            },
+            {
+                name: 'ux.create_mission',
+                summary: 'Create mission',
+                mode: 'sync',
+                mutating: true,
+                input_schema: {
+                    type: 'object',
+                    required: ['project_id', 'title', 'allowed_targets'],
+                    properties: {
+                        project_id: { type: 'integer' },
+                        title: { type: 'string', title: 'Mission Title' },
+                        model: { type: 'string', title: 'Core LLM Model' },
+                        allowed_targets: { type: 'array', items: { type: 'string' }, title: 'Allowed Targets' },
+                        max_cost_usd: { type: 'number', title: 'Budget Cap ($)', default: 5.0 },
+                    },
+                },
+            },
+            {
+                name: 'ux.inspect_mission',
+                summary: 'Inspect mission',
+                mode: 'sync',
+                mutating: false,
+                input_schema: { type: 'object', required: ['project_id', 'mission_id'], properties: { project_id: { type: 'integer' }, mission_id: { type: 'string' } } },
+            },
+        ],
+        ui: {
+            accent: '#00a896',
+            icon: 'fa-robot',
+            sections: [
+                {
+                    label: 'UX Demo',
+                    pages: [
+                        {
+                            id: 'missions',
+                            label: 'Missions',
+                            icon: 'fa-robot',
+                            lead: 'Clean forms and rich outputs.',
+                            layout: [
+                                {
+                                    type: 'operation_table',
+                                    props: {
+                                        title: 'Missions',
+                                        operation: 'ux.list_missions',
+                                        input: { project_id: '{{project_id}}' },
+                                        items: 'items',
+                                        row_key: 'mission_id',
+                                        columns: [{ key: 'mission_id', format: 'code' }, { key: 'title' }],
+                                        actions: [{ operation: 'ux.create_mission', label: 'New Mission', form: true, input: { project_id: '{{project_id}}' } }],
+                                        row_actions: [{ operation: 'ux.inspect_mission', label: 'Inspect', input: { project_id: '{{project_id}}', mission_id: '{{row.mission_id}}' } }],
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    };
+    const submitted = [];
+    await page.route(/\/api\/plugins(\?.*)?$/, (route) => route.fulfill({ json: { catalog_version: 2, items: [uxPlugin] } }));
+    await page.route(/\/api\/projects(\?.*)?$/, (route) => route.fulfill({ json: [{ id: 11, name: 'Alpha', slug: 'alpha' }] }));
+    await page.route(/\/api\/endpoints(\?.*)?$/, (route) => route.fulfill({ json: { items: [{ id: 'ep-1', name: 'qwen25-15b-live' }] } }));
+    await page.route(/\/api\/plugins\/operations(\?.*)?$/, (route) => {
+        if (route.request().method() !== 'POST') return route.fulfill({ json: { items: [] } });
+        const body = route.request().postDataJSON();
+        submitted.push(body);
+        if (body.operation_name === 'ux.list_missions') {
+            return route.fulfill({ json: { status: 'SUCCEEDED', output_payload: { items: [{ mission_id: 'msn-1', title: 'Refactor Auth' }] } } });
+        }
+        if (body.operation_name === 'ux.inspect_mission') {
+            return route.fulfill({
+                json: {
+                    status: 'SUCCEEDED',
+                    output_payload: {
+                        mission_id: 'msn-1',
+                        status: 'COMPLETED',
+                        tokens_used: 420,
+                        cost_usd: 0.0021,
+                        workspace: { scion_branch: 'missions/msn-1', rag_chunks: 14 },
+                        tasks: [{ task_id: 't1', role: 'architect', assigned_host: 'gpu-01', status: 'COMPLETED', output_text: 'Design approved.' }],
+                    },
+                },
+            });
+        }
+        return route.fulfill({ json: { status: 'SUCCEEDED', output_payload: { mission_id: 'msn-2', status: 'PLANNED' } } });
+    });
+
+    await signIn(user, 'view=plugin:xgpu-ux:missions');
+    // Auto-selects the first project and loads table without manual dropdown click
+    await expect(page.locator('tr', { hasText: 'Refactor Auth' })).toBeVisible();
+
+    // Clicking the table row opens the rich formatted inspect modal (with Raw JSON toggle)
+    await page.locator('tr', { hasText: 'Refactor Auth' }).click();
+    const inspectDialog = page.getByRole('dialog');
+    await expect(inspectDialog).toContainText('missions/msn-1');
+    await expect(inspectDialog).toContainText('Design approved.');
+    await inspectDialog.getByRole('button', { name: /Raw JSON/ }).click();
+    await expect(inspectDialog.locator('pre.plugin-output')).toContainText('"mission_id": "msn-1"');
+    await inspectDialog.getByRole('button', { name: 'Close' }).click();
+
+    // New Mission form hides prefilled project_id, tucks max_cost_usd in Advanced, offers model quick-pick & chip array
+    await page.getByRole('button', { name: 'New Mission' }).click();
+    const createDialog = page.getByRole('dialog');
+    await expect(createDialog.locator('input[name="ux.create_mission-project_id"]')).toHaveCount(0);
+    await expect(createDialog).toContainText('Project #11');
+    await expect(createDialog.locator('details.operation-form__advanced')).toBeVisible();
+    await createDialog.locator('input[name="ux.create_mission-title"]').fill('Hardening Sprint');
+    await createDialog.getByRole('button', { name: /qwen25-15b-live/ }).click();
+    const chipInput = createDialog.locator('input[name="ux.create_mission-allowed_targets"]');
+    await chipInput.fill('api.lab.local, db.lab.local');
+    await chipInput.press('Enter');
+    await createDialog.locator('button[type="submit"]').click();
+    await expect(createDialog).toContainText('Done: succeeded');
+
+    const created = submitted.find((op) => op.operation_name === 'ux.create_mission');
+    expect(created.input).toMatchObject({
+        project_id: 11,
+        title: 'Hardening Sprint',
+        model: 'qwen25-15b-live',
+        allowed_targets: ['api.lab.local', 'db.lab.local'],
+    });
+});

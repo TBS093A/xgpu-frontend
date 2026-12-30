@@ -15,6 +15,7 @@ const FORMATS = {
     code: (value) => <code>{String(value)}</code>,
     number: (value) => (typeof value === 'number' ? value.toLocaleString() : String(value)),
     bool: (value) => <Badge tone={value ? 'success' : 'neutral'}>{value ? 'yes' : 'no'}</Badge>,
+    boolean: (value) => <Badge tone={value ? 'success' : 'neutral'}>{value ? 'yes' : 'no'}</Badge>,
     status: (value) => <StatusText status={String(value)} />,
     badge: (value) => <Badge>{String(value)}</Badge>,
     date: (value) => formatDate(value),

@@ -1,7 +1,7 @@
 // A page a plugin contributes (manifest ui): its layout rendered from the dashboard's own widgets,
 // in the plugin's accent (set on the page by the dashboard shell). Pages whose inputs use
 // {{project_id}} get a project picker; the choice is kept per browser.
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../ui';
 import { useDashboard } from '../DashboardContext';
 import { useProjectOptions } from '../projectOptions';
@@ -15,10 +15,10 @@ const PROJECT_KEY = 'xgpu.plugin-project';
 function useRememberedProject() {
     const [projectId, setProjectId] = useState('');
     useEffect(() => setProjectId(window.localStorage.getItem(PROJECT_KEY) || ''), []);
-    const choose = (id) => {
+    const choose = useCallback((id) => {
         setProjectId(id);
         window.localStorage.setItem(PROJECT_KEY, id);
-    };
+    }, []);
     return [projectId, choose];
 }
 
@@ -46,8 +46,15 @@ export default function PluginPage() {
     const [projectId, setProjectId] = useRememberedProject();
     const projects = useProjectOptions();
     const definition = page?.pluginPage;
-    // a remembered project the user can no longer see does not count
-    const validProject = projects.options.some((option) => option.value === projectId) ? projectId : '';
+    // a remembered project the user can no longer see does not count; default to the first visible project
+    const hasRemembered = projects.options.some((option) => option.value === projectId);
+    const validProject = hasRemembered ? projectId : projects.options[0]?.value || '';
+
+    useEffect(() => {
+        if (!hasRemembered && projects.options.length > 0) {
+            setProjectId(projects.options[0].value);
+        }
+    }, [hasRemembered, projects.options, setProjectId]);
 
     if (!definition) {
         return page?.missing ? (

@@ -29,6 +29,7 @@ export const TOKEN_SCOPES = [
     'audit:read',
     'plugins:read',
     'plugins:invoke',
+    'plugins:admin',
     'inference:invoke',
     'endpoints:manage',
 ];

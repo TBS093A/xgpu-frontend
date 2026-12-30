@@ -125,11 +125,15 @@ function TableView({ props }) {
                     const rows = getPath(output, props.items);
                     const list = Array.isArray(rows) ? rows : [];
                     const shown = columns.length ? columns : Object.keys(list[0] || {}).slice(0, 6).map((key) => ({ label: labelOf({ key }), render: (row) => formatValue(row[key]) }));
+                    const inspectSpec = rowActions.find(
+                        (spec) => !spec.form && (/inspect|status/i.test(spec.label || '') || /\.(inspect|status)/i.test(spec.operation || '')),
+                    );
                     return (
                         <DataTable
                             columns={shown}
                             rows={list}
                             rowKey={(row) => getPath(row, props.row_key || 'id') ?? JSON.stringify(row)}
+                            onRowClick={inspectSpec ? (row) => actions.run(inspectSpec, row) : undefined}
                             actions={
                                 rowActions.length
                                     ? (row) =>

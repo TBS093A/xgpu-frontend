@@ -9,7 +9,7 @@ import { RowActionsMenu } from './RowActionsMenu';
  * @param actions row => [{ label, onClick, className? }] (empty: no actions column)
  * @param empty   { icon, title, text } shown for no rows
  */
-export function DataTable({ columns, rows, actions, empty, rowKey = (row) => row.id }) {
+export function DataTable({ columns, rows, actions, empty, onRowClick, rowKey = (row) => row.id }) {
     if (!rows.length) return <EmptyState {...empty} />;
     return (
         <div className="table-scroll">
@@ -26,7 +26,18 @@ export function DataTable({ columns, rows, actions, empty, rowKey = (row) => row
                 </thead>
                 <tbody>
                     {rows.map((row) => (
-                        <tr key={rowKey(row)}>
+                        <tr
+                            key={rowKey(row)}
+                            className={onRowClick ? 'data-table__row--clickable' : undefined}
+                            onClick={
+                                onRowClick
+                                    ? (event) => {
+                                          if (event.target.closest('button, a, input, select, .cell-actions')) return;
+                                          onRowClick(row);
+                                      }
+                                    : undefined
+                            }
+                        >
                             {columns.map((column) => (
                                 <td key={column.label}>{column.render(row) ?? '-'}</td>
                             ))}
